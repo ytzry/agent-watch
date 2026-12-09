@@ -47,7 +47,7 @@ function clearTimers() {
 
 export function connect() {
   // 已有可用连接（含正在建立）：同步补发一次当前状态，
-  // 让新挂载的页面（如 o-page 返回后重建）立即拿到真实连接状态，而不是停留在初始值
+  // 让新挂载的页面（如路由返回后重建）立即拿到真实连接状态，而不是停留在初始值
   if (isOpenOrConnecting()) {
     notify({ type: connected ? 'connected' : 'disconnected' });
     return;

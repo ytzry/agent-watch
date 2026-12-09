@@ -1,0 +1,316 @@
+.aw-settings {
+      display: block;
+      height: 100%;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    .page {
+      /* 布局：header 固定 + 下方内容区滚动（与 home 一致，避免 sticky header 顶部空隙/透出） */
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-sizing: border-box;
+      max-width: 100%;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+    @media (min-width: 640px) {
+      .page {
+        max-width: 640px;
+        padding: 1.25rem 1.5rem;
+      }
+    }
+    /* 内容区：唯一可滚动区域 */
+    .content {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 0.5rem;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 0.9rem;
+      position: relative; /* header 固定不随内容滚动：避免 sticky + backdrop-filter 在顶部露空隙/透出列表 */
+      flex-shrink: 0;
+      background: hsl(var(--background) / 0.92);
+      backdrop-filter: blur(8px);
+      padding: 0.6rem 0;
+      z-index: 10;
+      border-bottom: 1px solid hsl(var(--border));
+    }
+    .header h1 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin: 0;
+      color: hsl(var(--foreground));
+      flex: 1;
+      white-space: nowrap;
+    }
+    .header a {
+      color: hsl(var(--muted-foreground));
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 0.8rem;
+      border: 1px solid hsl(var(--border));
+      border-radius: var(--radius);
+      font-size: 0.82rem;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        background 0.15s,
+        color 0.15s;
+    }
+    .header a:active {
+      background: hsl(var(--secondary));
+      color: hsl(var(--foreground));
+    }
+    .header a .aw-ic {
+      width: 16px;
+      height: 16px;
+    }
+    .row {
+      background: hsl(var(--card));
+      border: 1px solid hsl(var(--card-border));
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    }
+    .row .label {
+      flex: 1;
+      min-width: 0; /* 与 home 一致：允许收缩，宽度靠 gap 自然排布，不撑破窄视口 */
+    }
+    .row .label .name {
+      font-size: 0.9rem;
+      color: hsl(var(--card-foreground));
+      font-weight: 600;
+    }
+    .row .label .desc {
+      font-size: 0.74rem;
+      color: hsl(var(--muted-foreground));
+      margin-top: 2px;
+    }
+    .master {
+      background: hsl(var(--secondary) / 0.5);
+    }
+    /* 行首说明性图标：统一弱化色，避免与正文同权重 */
+    .row > .aw-ic,
+    .row > .aw-ic-host {
+      width: 18px;
+      height: 18px;
+      color: hsl(var(--muted-foreground));
+      flex-shrink: 0;
+    }
+    .row > .aw-ic-host svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* ===== shadcn 组件样式（shadow DOM 内，不依赖全局 theme.css） ===== */
+    .aw-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      font-size: 0.82rem;
+      font-weight: 500;
+      line-height: 1.4;
+      padding: 0.45rem 0.9rem;
+      min-height: 36px;
+      cursor: pointer;
+      transition:
+        background 0.15s,
+        border-color 0.15s,
+        color 0.15s,
+        opacity 0.15s;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+    .aw-btn:active {
+      opacity: 0.9;
+    }
+    .aw-btn:focus-visible {
+      outline: none;
+      box-shadow:
+        0 0 0 2px hsl(var(--background)),
+        0 0 0 4px hsl(var(--ring) / 0.5);
+    }
+    .aw-btn .aw-ic {
+      width: 15px;
+      height: 15px;
+    }
+    .aw-btn-secondary {
+      background: hsl(var(--secondary));
+      color: hsl(var(--secondary-foreground));
+      border-color: hsl(var(--border));
+    }
+    .aw-btn-secondary:hover {
+      background: hsl(var(--secondary) / 0.8);
+    }
+
+    /* Segmented（播报方式切换，两段互斥按钮） */
+    .aw-seg {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid hsl(var(--border));
+      border-radius: var(--radius);
+      overflow: hidden;
+      flex-shrink: 0;
+      align-self: center;
+    }
+    .aw-seg-btn {
+      padding: 0.4rem 0.85rem;
+      font-size: 0.8rem;
+      min-height: 34px;
+      background: transparent;
+      color: hsl(var(--muted-foreground));
+      border: none;
+      cursor: pointer;
+      transition:
+        background 0.15s,
+        color 0.15s;
+      -webkit-tap-highlight-color: transparent;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+    .aw-seg-btn + .aw-seg-btn {
+      border-left: 1px solid hsl(var(--border));
+    }
+    .aw-seg-btn.on {
+      background: hsl(var(--primary));
+      color: hsl(var(--primary-foreground));
+    }
+    .aw-seg-btn:active {
+      opacity: 0.9;
+    }
+
+    /* Switch（shadcn switch 组件，滑块垂直居中） */
+    .aw-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 44px;
+      height: 24px;
+      border-radius: 9999px;
+      border: 1px solid transparent;
+      background: hsl(var(--input));
+      cursor: pointer;
+      transition: background 0.2s;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+      align-self: center;
+      box-sizing: border-box;
+      vertical-align: middle;
+    }
+    .aw-switch.on {
+      background: hsl(var(--primary));
+    }
+    .aw-switch::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: hsl(0 0% 100%);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+      transition: transform 0.2s;
+      transform: translateY(-50%);
+    }
+    .aw-switch.on::after {
+      transform: translateY(-50%) translateX(20px);
+    }
+
+    /* Select 容器（aw-select 组件自带 trigger/面板样式） */
+    .select-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    /* Slider */
+    .aw-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 110px;
+      height: 20px;
+      background: transparent;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .aw-slider:focus {
+      outline: none;
+    }
+    .aw-slider::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: hsl(var(--input));
+    }
+    .aw-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: hsl(var(--primary));
+      border: 2px solid hsl(var(--primary-foreground));
+      margin-top: -5px;
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    }
+    .aw-slider::-moz-range-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: hsl(var(--input));
+    }
+    .aw-slider::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: hsl(var(--primary));
+      border: 2px solid hsl(var(--primary-foreground));
+    }
+    /* ===== 自定义滚动条（shadcn 风格） ===== */
+    .content::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .content::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .content::-webkit-scrollbar-thumb {
+      background: hsl(var(--border));
+      border-radius: 9999px;
+    }
+    .content::-webkit-scrollbar-thumb:hover {
+      background: hsl(var(--muted-foreground) / 0.5);
+    }
+    .content {
+      scrollbar-width: thin; /* Firefox */
+      scrollbar-color: hsl(var(--border)) transparent;
+    }
+    /* ===== 强制横屏（从首页全屏横屏状态进入时由 JS 同步）：与 home 一致必须固定定位，
+       否则 applyRotate 写入的 left/top 不生效，rotate(90deg) 会把整页转到视口外（黑屏）===== */
+    .aw-settings[data-force-landscape] {
+      position: fixed;
+      margin: 0;
+      display: block;
+      overflow: hidden;
+    }

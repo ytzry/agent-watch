@@ -25,7 +25,7 @@ export function applyRotate(host) {
   host.style.top = '0px';
   host.style.transform = 'rotate(90deg)';
   host.style.transformOrigin = 'top left';
-  const page = host.shadowRoot?.querySelector('.page');
+  const page = host.shadowRoot?.querySelector('.page') || host.querySelector?.('.page');
   if (page) {
     page.style.width = vh + 'px';
     page.style.height = vw + 'px';
@@ -43,7 +43,7 @@ export function resetRotate(host) {
   host.style.transformOrigin = '';
   host.style.height = window.innerHeight + 'px';
   host.style.removeProperty('--landscape-cols');
-  const page = host.shadowRoot?.querySelector('.page');
+  const page = host.shadowRoot?.querySelector('.page') || host.querySelector?.('.page');
   if (page) { page.style.width = ''; page.style.height = ''; }
 }
 

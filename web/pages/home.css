@@ -1,0 +1,278 @@
+.aw-home { display: block; height: 100%; overflow: hidden; box-sizing: border-box; }
+    .page {
+      /* 不限制内容宽度：全宽铺开，只加外边距，列数交给网格随宽度动态增减 */
+      padding: 0 1rem;
+      /* 布局：header 固定 + 列表区滚动 */
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+    @media (min-width: 720px) {
+      .page { padding: 0 1.5rem; }
+    }
+    /* 会话列表区：唯一可滚动区域 */
+    .list-area {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 1rem;
+      overscroll-behavior: contain;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 0.6rem;
+      position: relative;
+      background: hsl(var(--background) / 0.92);
+      backdrop-filter: blur(8px);
+      padding: 0.7rem 0;
+      z-index: 10;
+      border-bottom: 1px solid hsl(var(--border));
+      flex-shrink: 0;
+      /* 窄屏换行，保证右侧按钮（横屏/设置）始终可见 */
+      flex-wrap: wrap;
+    }
+    /* 左侧：计数概览（移除标题，计数放大） */
+    .counts {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      color: hsl(var(--muted-foreground));
+      flex: 1;
+      flex-shrink: 1;
+      min-width: 0;
+    }
+    .counts .count-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .counts .count-item .aw-ic {
+      width: 22px;
+      height: 22px;
+      color: hsl(var(--muted-foreground));
+    }
+    .counts .count-item.wait .aw-ic {
+      color: hsl(var(--warning));
+    }
+    .counts .count-item .num {
+      font-size: 1.15rem;
+      font-weight: 600;
+      color: hsl(var(--foreground));
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .counts .count-item.wait .num {
+      color: hsl(var(--warning));
+    }
+    /* 右侧：状态点 + 按钮 */
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: hsl(var(--destructive));
+      flex-shrink: 0;
+    }
+    .status-dot.on {
+      background: hsl(var(--success));
+    }
+    .counts .wait { color: hsl(35 92% 65%); }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: hsl(var(--destructive));
+      flex-shrink: 0;
+    }
+    .status-dot.on { background: hsl(var(--success)); }
+    .group { margin-bottom: 1.1rem; }
+    .group-title {
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: hsl(var(--muted-foreground));
+      margin-bottom: 0.55rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 2px;
+      letter-spacing: 0.04em;
+    }
+    .group-title .bar {
+      width: 3px;
+      height: 14px;
+      background: hsl(var(--primary));
+      border-radius: 2px;
+    }
+    .group-title .count {
+      margin-left: auto;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: hsl(var(--primary));
+      background: hsl(var(--primary) / 0.1);
+      border: 1px solid hsl(var(--primary) / 0.25);
+      border-radius: 9999px;
+      padding: 1px 10px;
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .cards { display: flex; flex-direction: column; gap: 10px; }
+    /* ===== 自适应多列：窄屏自动 1 列，宽屏自动多列（物理横屏/桌面由媒体查询驱动） ===== */
+    @media (min-width: 700px) {
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 12px;
+        align-items: stretch;      /* 行内等高，配合 .aw-task-card 的 height:100% */
+      }
+      .cards > * { min-width: 0; }
+      /* 多列时卡片紧凑：消息 1 行、todo 最多 2 条，高度更整齐 */
+      .aw-task-card {
+        --msg-clamp: 1;
+        --todos-max: 2.4em;
+      }
+    }
+    @media (min-width: 1360px) {
+      .cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+    }
+    /* ===== 强制横屏（CSS 旋转模拟）：媒体查询按物理视口判断，旋转后宽度=视口高，
+             用 JS 注入 --landscape-cols 列数（按旋转后宽度算），绕开容器查询兼容问题 ===== */
+    .aw-home[data-force-landscape] .cards {
+      display: grid;
+      grid-template-columns: repeat(var(--landscape-cols, 2), minmax(0, 1fr));
+      gap: 12px;
+      align-items: stretch;
+    }
+    .aw-home[data-force-landscape] .cards > * { min-width: 0; }
+    .aw-home[data-force-landscape] .aw-task-card {
+      --msg-clamp: 1;
+      --todos-max: 2.4em;
+    }
+    .empty {
+      text-align: center;
+      color: hsl(var(--muted-foreground));
+      padding: 3rem 1rem;
+      font-size: 0.9rem;
+    }
+    .empty .sub {
+      font-size: 0.78rem;
+      margin-top: 8px;
+      color: hsl(var(--muted-foreground) / 0.6);
+    }
+    .settings-link {
+      color: hsl(var(--muted-foreground));
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius);
+      border: 1px solid hsl(var(--border));
+      background: transparent;
+      transition: background 0.15s, color 0.15s;
+      -webkit-tap-highlight-color: transparent;
+      flex-shrink: 0;
+    }
+    .settings-link:active { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
+    .settings-link .aw-ic { width: 18px; height: 18px; }
+    .rotate-link {
+      color: hsl(var(--muted-foreground));
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius);
+      border: 1px solid hsl(var(--border));
+      background: transparent;
+      transition: background 0.15s, color 0.15s;
+      -webkit-tap-highlight-color: transparent;
+      flex-shrink: 0;
+    }
+    .rotate-link:active { background: hsl(var(--secondary)); color: hsl(var(--foreground)); }
+    .rotate-link .aw-ic { width: 18px; height: 18px; }
+
+    /* ===== 横屏适配 ===== */
+    /* 1) 真横屏（手机横放）：卡片更紧凑，充分利用宽度（列表保持单列） */
+    @media (orientation: landscape) {
+      .header { padding: 0.4rem 0; margin-bottom: 0.6rem; }
+      .counts { gap: 14px; }
+      .group { margin-bottom: 0.8rem; }
+    }
+    /* 2) 强制横屏（竖持手机点按钮）：宿主固定 + 旋转 90°，位置由 JS 精确设置（居中无截断）。
+       注意：rotate 与 transform-origin 由 JS 内联写入（applyRotate），不依赖伪类——
+       全屏态下浏览器可能对 .aw-home 伪类规则匹配不稳定，内联样式保证真机旋转一定生效 */
+    .aw-home[data-force-landscape] {
+      position: fixed;
+      margin: 0;
+      display: block;
+      overflow: hidden;
+    }
+    .aw-home[data-force-landscape] .page {
+      /* 尺寸由 JS 内联设置（宽=视口高，高=视口宽），这里只保证弹性布局 */
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+    }
+    /* 强制横屏时保持单列布局（不依赖 orientation media query，因为物理还是竖屏） */
+    .aw-home[data-force-landscape] .header {
+      padding: 0.4rem 0;
+      margin-bottom: 0.6rem;
+      position: relative;   /* 横屏时不 sticky（宿主已 fixed），保证可见 */
+      flex-shrink: 0;
+      flex-wrap: nowrap;    /* 横屏宽够，不换行 */
+    }
+    .aw-home[data-force-landscape] .counts {
+      gap: 10px;
+    }
+    .aw-home[data-force-landscape] .counts .count-item .aw-ic {
+      width: 18px;
+      height: 18px;
+    }
+    .aw-home[data-force-landscape] .counts .count-item .num {
+      font-size: 0.95rem;
+    }
+    .aw-home[data-force-landscape] .group {
+      margin-bottom: 0.8rem;
+    }
+    /* ===== 自定义滚动条（shadcn 风格：细、圆角、hover 变亮） ===== */
+    .list-area::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .list-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .list-area::-webkit-scrollbar-thumb {
+      background: hsl(var(--border));
+      border-radius: 9999px;
+    }
+    .list-area::-webkit-scrollbar-thumb:hover {
+      background: hsl(var(--muted-foreground) / 0.5);
+    }
+    .list-area {
+      scrollbar-width: thin;           /* Firefox */
+      scrollbar-color: hsl(var(--border)) transparent;
+    }
+
+/* 全屏按钮从 <a> 改成 <button>：清掉按钮默认内边距/字体 */
+button.rotate-link {
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}

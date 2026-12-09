@@ -7,14 +7,6 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Agent Watch</title>
-    <script src="/lib/ofa.mjs" type="module"></script>
-    <script type="module">
-      // 打开页面即保持屏幕常亮（手机看板不熄屏）；切后台期间系统会自动释放，
-      // 重新回到页面时自动恢复
-      import { acquireWakeLock, watchVisibilityForWakeLock } from '/lib/wake-lock.js';
-      acquireWakeLock();
-      watchVisibilityForWakeLock();
-    </script>
     <link rel="stylesheet" href="/lib/theme.css" />
     <style>
       html,
@@ -27,29 +19,27 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
           "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
         overflow-y: auto;
-        /* 移动端安全区（刘海屏） */
         padding-left: env(safe-area-inset-left);
         padding-right: env(safe-area-inset-right);
         -webkit-tap-highlight-color: transparent;
         overscroll-behavior-y: none;
       }
-      o-app {
+      #app {
         display: block;
         height: 100%;
         min-height: 100%;
       }
-      /* 图标基础样式 */
-      .aw-ic {
-        display: inline-block;
-        flex-shrink: 0;
-        vertical-align: middle;
-      }
     </style>
   </head>
   <body>
-    <l-m src="/lib/router.min.mjs"></l-m>
-    <o-router>
-      <o-app src="./app-config.js"></o-app>
-    </o-router>
+    <div id="app"></div>
+    <script type="module" src="/app.js"></script>
+    <script type="module">
+      // 打开页面即保持屏幕常亮（手机看板不熄屏）；切后台期间系统会自动释放，
+      // 重新回到页面时自动恢复
+      import { acquireWakeLock, watchVisibilityForWakeLock } from '/lib/wake-lock.js';
+      acquireWakeLock();
+      watchVisibilityForWakeLock();
+    </script>
   </body>
 </html>

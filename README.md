@@ -1,6 +1,6 @@
 # Agent Watch
 
-通过各 agent 的 hook 机制，把 **Claude Code / Codex / ZCode** 的会话事件实时转发到本地 Node 服务，归一化成统一状态，用 WebSocket 推送到 **ofa.js** 前端（手机 / 平板 / 副屏浏览器均可访问）。
+通过各 agent 的 hook / 官方会话存储，把 **Claude Code / Codex / ZCode / Qwen / Gemini / Kimi / MiniMax / Antigravity** 的会话实时汇总到本地 Node 服务，归一化成统一状态，用 WebSocket 推送到 **Preact + htm** 前端（手机 / 平板 / 副屏浏览器均可访问）。
 
 ## 功能
 
@@ -112,7 +112,7 @@ POST /api/hooks/:provider               src/native-engine.js（1.5s 变化检测
                        ▼
               src/ws.js（snapshot / state_change / session_update）
                        ▼
-              web/  ofa.js 前端（首页卡片流 + 设置页 + 声音播报）
+              web/  Preact + htm 前端（零构建，首页卡片流 + 设置页 + 声音播报）
 ```
 
 - **hook** 负责状态：prompt → running、PermissionRequest → 等待审批、AskUserQuestion → 等待回复、Stop → 已完成/后台任务、SessionEnd → 已结束
@@ -153,21 +153,41 @@ agent-watch/
 ├── scripts/
 │   ├── install-hooks.js       # 自动写三家 hook 配置（带备份）
 │   └── uninstall-hooks.js
-└── web/                       # ofa.js 前端
-    ├── index.html
-    ├── pages/home.html        # 首页卡片流
-    ├── pages/settings.html    # 声音播报设置（提醒音 / 语音播报）
-    ├── components/task-card.html
-    ├── components/aw-select.html  # 下拉选择组件
-    ├── lib/ofa.mjs            # ofa.js 框架（本地化）
-    ├── lib/ws-client.js       # WS 客户端
-    ├── lib/sound.js           # 提醒音合成 + 语音播报 + 音量设置
-    ├── lib/landscape.js       # 全屏 / 强制横屏旋转
-    ├── lib/theme.css          # shadcn 风格主题变量
-    ├── lib/icons.js           # lucide 图标
-    ├── lib/wake-lock.js       # 屏幕常亮
+└── web/                       # Preact + htm 前端（零构建）
+    ├── index.html             # 只挂 #app + 加载 app.js / theme.css
+    ├── app.js                 # hash 路由（#/ / #/settings）+ shadow root 挂载
+    ├── pages/
+    │   ├── home.js            # 首页卡片流 + 全屏横屏 + WS 订阅
+    │   ├── home.css
+    │   ├── settings.js        # 声音播报设置
+    │   └── settings.css
+    ├── components/
+    │   ├── task-card.js       # 任务卡片（纯展示）
+    │   ├── task-card.css
+    │   ├── aw-select.js       # 原生 select + shadcn 外观
+    │   └── aw-select.css
+    ├── lib/
+    │   ├── preact.mjs         # vendored Preact（~11KB）
+    │   ├── preact-hooks.mjs   # vendored hooks
+    │   ├── htm.mjs            # vendored htm（~1KB）
+    │   ├── preact-lib.js      # h/render/html/hooks 统一出口
+    │   ├── icon.js            # lucide SVG 组件
+    │   ├── ws-client.js       # WS 客户端
+    │   ├── sound.js           # 提醒音合成 + 语音播报 + 音量设置
+    │   ├── landscape.js       # 全屏 / 强制横屏旋转
+    │   ├── theme.css          # shadcn 风格主题变量
+    │   ├── icons.js           # lucide 图标数据
+    │   └── wake-lock.js       # 屏幕常亮
     └── assets/logos/          # 各 agent 品牌 logo SVG
 ```
+
+### 前端说明
+
+- **零构建**：Preact / htm 直接 vendored 到 `web/lib/`，`npm start` 即可，不需要 Vite/Webpack
+- **单 shadow root**：整个应用挂在 `#app` 的 shadow DOM 里，页面/卡片 CSS 互相隔离，也不会污染 `theme.css`
+- **路由**：`#/` 首页、`#/settings` 设置页；在 `web/app.js` 里加一行映射即可新增页面
+- **状态**：WS 快照驱动，页面只订阅 `ws-client`；刷新/断线重连由客户端处理
+- **加页面**：新建 `pages/foo.js`（返回 html 模板）+ `pages/foo.css`，在 `app.js` 的 `route()` 里映射路径
 
 ## 扩展新 agent
 
