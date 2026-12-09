@@ -36,6 +36,7 @@ function displayUrl(url) {
   if (!config.authToken) return url;
   return url.replace(`token=${encodeURIComponent(config.authToken)}`, 'token=***');
 }
+
 function backup(filePath) {
   if (!existsSync(filePath)) return;
   mkdirSync(BACKUP_DIR, { recursive: true });

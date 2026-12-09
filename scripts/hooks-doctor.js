@@ -524,7 +524,8 @@ async function main() {
 
   const failures = [];
   if (!service.reachable && anyInstalled) failures.push('服务不可达');
-  if (service.reachable && token && service.tokenOk === false && anyInstalled) failures.push('token 不匹配');
+  // 只要服务可达且配置了 token，校验失败就是环境不一致（此时安装 hook 也会失败）
+  if (service.reachable && token && service.tokenOk === false) failures.push('token 不匹配');
   for (const check of checks) {
     if (check.analysis.parseError) failures.push(`${check.label} 配置无法解析`);
     else if (check.analysis.installed && check.analysis.urlMatch === false) failures.push(`${check.label} URL 不匹配`);
