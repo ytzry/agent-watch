@@ -30,9 +30,14 @@
 import claudeCode from './claude-code/index.js';
 import codex from './codex/index.js';
 import zcode from './zcode/index.js';
+import qwen from './qwen/index.js';
+import gemini from './gemini/index.js';
+import kimi from './kimi/index.js';
+import minimax from './minimax/index.js';
+import antigravity from './antigravity/index.js';
 import { EVENTS, getSessionId, getCwd, getEventName, getToolInput, getToolName, getToolResponse, getLastAssistantMessage, getPermissionMode, getModel, pick } from './common.js';
 
-const adapters = [claudeCode, codex, zcode];
+const adapters = [claudeCode, codex, zcode, qwen, gemini, kimi, minimax, antigravity];
 const byName = new Map(adapters.map((a) => [a.name, a]));
 
 /** 同步取 adapter（静态注册，无动态 import；未知 provider 返回 null） */

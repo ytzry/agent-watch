@@ -24,6 +24,7 @@ import { parseSessionFile } from './session-files.js';
 import { readFileTail } from './session-utils.js';
 import { projectFromCwd } from './hooks/ingest.js';
 import { latestZcodeTurn } from './zcode-turns.js';
+import { parseZCodePermission } from './adapters/zcode/mode.js';
 
 // 只回显最近 5 分钟内有活动的会话（= 当前正在跑的任务；更早的一律视为历史，不回显）
 const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
@@ -279,25 +280,6 @@ function scanZCode() {
     console.log('[scanner] ZCode session 查询失败，回退 rollout 扫描:', err.message.slice(0, 80));
     return scanZCodeFallback();
   }
-}
-
-/** ZCode db session.permission（JSON 字符串，如 {"mode":"build"}）→ 归一化 mode */
-export function parseZCodePermission(raw) {
-  if (!raw) return null;
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (parsed && typeof parsed.mode === 'string') {
-      const m = parsed.mode.toLowerCase();
-      if (m.includes('plan')) return 'plan';
-      if (m.includes('auto')) return 'auto';
-      if (m.includes('accept')) return 'acceptEdits';
-      if (m.includes('bypass') || m.includes('dontask') || m.includes('yolo')) return 'bypass';
-      if (m.includes('build')) return 'auto'; // build = 自动构建/执行
-      if (m.includes('ask') || m.includes('default') || m.includes('manual')) return 'ask';
-      return parsed.mode;
-    }
-  } catch {}
-  return null;
 }
 
 /** ZCode 回退：rollout 文件扫描 */

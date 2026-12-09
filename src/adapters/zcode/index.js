@@ -25,6 +25,8 @@ import {
 } from '../common.js';
 import { readFileTail, contextWindowFor } from '../../session-utils.js';
 import { statSync } from 'node:fs';
+import { normalizeZcodeMode } from './mode.js';
+import { listZcodeNative, readZcodeNative } from './native.js';
 
 const ASK_TOOLS = new Set(['AskUserQuestion', 'ask_user', 'ask']);
 
@@ -32,20 +34,6 @@ const ASK_TOOLS = new Set(['AskUserQuestion', 'ask_user', 'ask']);
 function parseTs(v) {
   const t = typeof v === 'number' ? v : Date.parse(v);
   return Number.isFinite(t) ? t : 0;
-}
-
-function normalizeMode(raw) {
-  // ZCode 权限模式可能以字符串出现在 payload；未知则保留原值
-  if (!raw) return null;
-  const m = String(raw).toLowerCase();
-  if (m.includes('plan')) return 'plan';
-  if (m.includes('auto')) return 'auto';
-  if (m.includes('accept')) return 'acceptEdits';
-  if (m.includes('bypass') || m.includes('dontask') || m.includes('yolo')) return 'bypass';
-  // build = 自动构建/执行（实测 db permission 常见 {"mode":"build"}）
-  if (m.includes('build')) return 'auto';
-  if (m.includes('ask') || m.includes('default') || m.includes('manual')) return 'ask';
-  return raw;
 }
 
 const eventMap = {
@@ -227,12 +215,18 @@ const adapter = {
     };
   },
 
+  /** 原生会话源：官方 SQLite（消息/part/工具/todo/轮次） */
+  native: {
+    list: listZcodeNative,
+    read: (sessionId) => readZcodeNative(sessionId),
+  },
+
   normalize(payload, rawEventName) {
     const sid = getSessionId(payload);
     const cwd = getCwd(payload);
     const toolName = getToolName(payload);
     const toolInput = getToolInput(payload);
-    const mode = normalizeMode(getPermissionMode(payload) || payload.mode);
+    const mode = normalizeZcodeMode(getPermissionMode(payload) || payload.mode);
     const model = getModel(payload); // hook payload 不带模型名，防御性提取；实际由 ingest 从官方 db 回查
     const ev = eventMap[rawEventName];
     if (rawEventName === 'PermissionRequest') {

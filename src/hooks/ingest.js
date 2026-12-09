@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { hub, STATES } from '../hub.js';
 import { EVENTS, getAdapter, listAdapters, getEventName } from '../adapters/index.js';
 import { findSessionFile, parseSessionFile, computeUsage, parseTodoTail } from '../session-files.js';
-import { parseZCodePermission } from '../scanner.js';
+import { parseZCodePermission } from '../adapters/zcode/mode.js';
 /**
  * 从 cwd 推断项目名：向上找 .git 目录，取仓库名；没有则取 basename。
  * 注意：hook 运行时拿 cwd 即可，不必读磁盘（避免 hook 阻塞）。这里做纯路径推断。

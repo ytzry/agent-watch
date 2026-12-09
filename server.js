@@ -6,10 +6,11 @@ import { config } from './src/config.js';
 import { hub } from './src/hub.js';
 import { setupWs } from './src/ws.js';
 import ingestRouter, { applyEvent, projectFromCwd } from './src/hooks/ingest.js';
-import { EVENTS, listAdapters } from './src/adapters/index.js';
+import { EVENTS, getAdapter, listAdapters } from './src/adapters/index.js';
 import { watchSessionFile } from './src/tailer.js';
 import { scanAndRestore } from './src/scanner.js';
 import { startZcodeTurnPoller } from './src/zcode-turns.js';
+import { startNativeEngine } from './src/native-engine.js';
 import { synthesizeEdgeTts } from './src/edge-tts.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -66,6 +67,10 @@ setupWs(server);
 const tailerStarted = new WeakSet();
 hub.on('change', (session, meta) => {
   if (meta?.event === 'session_new') {
+    // 有原生会话源的 provider 交给 native-engine（官方库/文件实时内容），
+    // 不再叠加 rollout 轮询——两套口径并存会让用量/标题在轮询间来回覆盖。
+    const adapter = getAdapter(session.provider);
+    if (adapter?.native) return;
     if (session.provider && (session.cwd || session.provider === 'zcode') && !tailerStarted.has(session)) {
       tailerStarted.add(session);
       watchSessionFile(session.id, session.provider, session.cwd);
@@ -81,5 +86,8 @@ server.listen(config.port, config.host, () => {
   scanAndRestore();
   // ZCode 轮次状态轮询：手动中断不发 hook，靠官方 db turn_usage 的 cancelled 行收敛状态
   startZcodeTurnPoller();
+  // 原生会话引擎：读各家官方存储（Claude transcript / Codex rollout / ZCode db），
+  // 补 thinking / 当前工具 / 工具结果 / todo / 真实用量，并发现没有 hook 的活跃会话
+  startNativeEngine({ windowMs: config.nativeWindowMs });
   // 会话状态完全由 hook 事件驱动（Stop / SessionEnd / StopFailure），不做时间清扫
 });

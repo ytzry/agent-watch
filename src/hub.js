@@ -63,9 +63,13 @@ class Hub extends EventEmitter {
         todo: [],
         lastMessage: '',
         lastTool: null,
+        thought: '', // 最新一段思考/推理（原生源提供，截断展示）
+        activity: '', // 当前在干什么（如 "Bash · git status" / "思考中"）
+        tool: null, // 最近一次工具详情 { name, status, input, output, error, startedAt, completedAt, durationMs }
         lastEventAt: Date.now(),
         startedAt: Date.now(),
         updatedAt: Date.now(),
+        stateChangedAt: Date.now(), // 最近一次状态变化时间（原生源判断"新一轮"用）
         // 最近一次"对话活动"时间（hook 对话事件刷新；usage/tailer 轮询不刷新）。
         // 排序用它而非 updatedAt——否则正在跑的会话被 tailer 每 2 秒刷 updatedAt，
         // 永远霸占组首，刚对话完的项目反而排不上去。
@@ -96,6 +100,7 @@ class Hub extends EventEmitter {
     if (activity) s.lastActivityAt = Date.now();
     const stateChanged = s.state !== prevState;
     if (stateChanged) {
+      s.stateChangedAt = Date.now();
       this._pushEvent({
         type: 'state_change',
         session: this.publicView(s),
@@ -222,6 +227,9 @@ class Hub extends EventEmitter {
       todo: s.todo,
       lastMessage: s.lastMessage,
       lastTool: s.lastTool,
+      thought: s.thought,
+      activity: s.activity,
+      tool: s.tool,
       model: s.model,
       usage: s.usage,
       subagentRunning: s.subagentRunning,

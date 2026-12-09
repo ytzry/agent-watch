@@ -30,8 +30,12 @@ export function readFileTail(filePath, maxBytes, { maxWindow = 32 * 1024 * 1024 
         closeSync(fd);
       }
       text = buf.toString('utf8');
+      const fromStart = readLen >= size;
       const firstNewline = text.indexOf('\n');
-      const body = firstNewline === -1 ? text : text.slice(firstNewline + 1);
+      // 从文件头读（小文件/整个文件在窗口内）时首行是完整的，不能丢——
+      // Codex rollout 的 session_meta（sessionId/cwd）就在首行。
+      // 只有从中间开始读时才丢弃首个残行。
+      const body = fromStart ? text : (firstNewline === -1 ? text : text.slice(firstNewline + 1));
       // body 里还有换行 → 至少一条完整行；或已到文件头/窗口上限，无法再扩
       if (body.indexOf('\n') !== -1 || win >= size || win >= maxWindow) return body;
       win = Math.min(win * 4, maxWindow, size);
@@ -217,14 +221,19 @@ function loadZcodeConfigContexts() {
   }
 }
 
-/** 在映射里查找：providerId+modelId 精确匹配优先，退回按模型名 */
+/** 在映射里查找：providerId+modelId 精确匹配 → 模型名 → 去组织前缀的模型名
+ *  （ZCode 的 modelId 可能带组织前缀，如 deepseek/deepseek-v4.1-flash，
+ *   而用户在 v2 config 里配置的是 deepseek-v4.1-flash，必须按 base 名兜底，
+ *   否则 1M 窗口模型会落到 200k 兜底、进度条放大 5 倍） */
 export function lookupConfigContextWindow(map, providerId, modelId) {
   if (!modelId) return null;
   if (providerId) {
     const cw = map.byProviderModel[providerId + '\x1f' + modelId];
     if (cw) return cw;
   }
-  return map.byModel[modelId] || null;
+  if (map.byModel[modelId]) return map.byModel[modelId];
+  const base = modelId.split('/').pop();
+  return (base !== modelId && map.byModel[base]) || null;
 }
 
 /** 查用户配置的上下文窗口（读真实 ~/.zcode/v2/config.json，缓存） */

@@ -18,6 +18,10 @@ import {
   getLastAssistantMessage, getPermissionMode, getModel,
 } from '../common.js';
 import { readFileTail, contextWindowFor } from '../../session-utils.js';
+import { summarizeToolValue } from '../tool.js';
+import { readdirSync, statSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { homedir } from 'node:os';
 
 const eventMap = {
   SessionStart: EVENTS.SESSION_START,
@@ -74,6 +78,13 @@ export function parseTranscript(filePath) {
   let lastTs = 0; // 最后一条 user/assistant 行时间戳（活跃判定用）
   let replyState = null; // done / running / null
   let replyStateAt = 0; // 决定 replyState 的那行的时间戳（hub 陈旧守卫用）
+  let thought = ''; // 最新一段 thinking 文本
+  let thoughtAt = 0; // 这段 thinking 的时间（判断是否属于当前轮）
+  let lastTodo = null; // 最近一次 TodoWrite 的 todos
+  const tools = new Map(); // tool_use id -> 工具进度（tool_result 回填状态/结果）
+  let currentToolId = null;
+  let lastUserAt = 0; // 最后一条真实用户输入（不含 tool_result）
+  let lastAssistantAt = 0; // 最后一条 assistant 行
   const isPlaceholderModel = (m) => !m || String(m).startsWith('<');
   for (const line of lines) {
     try {
@@ -93,20 +104,57 @@ export function parseTranscript(filePath) {
         }
         if (text && !text.startsWith('[Request') && !text.startsWith('<')) firstPrompt = text.slice(0, 120);
       }
-      // 最后一条实质对话消息（user 提问 / assistant 文字回复），排除 thinking/tool_use/tool_result/system
+      // 最后一条实质对话消息（user 提问 / assistant 文字回复），排除 thinking/tool_use/tool_result/system。
+      // 同时从内容块里提取 thinking / tool_use / tool_result / TodoWrite，作为原生源的实时内容。
       if ((obj.type === 'user' || obj.type === 'assistant') && obj.message?.content) {
         const c = obj.message.content;
+        const ts = obj.timestamp ? Date.parse(obj.timestamp) : NaN;
+        const at = Number.isNaN(ts) ? 0 : ts;
+        if (at) lastTs = Math.max(lastTs, at);
         let text = '';
-        if (typeof c === 'string') text = c.trim();
-        else if (Array.isArray(c)) {
-          // 只取 text 块；thinking 块（2026-08 实测 assistant 常带）不是回复内容
-          text = c.filter((x) => x.type === 'text' && !x.text?.startsWith('<')).map((x) => x.text).join(' ').trim();
+        if (typeof c === 'string') {
+          text = c.trim();
+        } else if (Array.isArray(c)) {
+          const texts = [];
+          for (const b of c) {
+            if (!b || typeof b !== 'object') continue;
+            if (b.type === 'text' && typeof b.text === 'string' && !b.text.startsWith('<')) {
+              texts.push(b.text);
+            } else if (b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
+              // 只保留最新一段（文件尾部的都是当前轮）
+              thought = b.thinking.trim().slice(0, 240);
+              thoughtAt = at;
+            } else if (b.type === 'tool_use' && b.id) {
+              tools.set(b.id, {
+                name: b.name || '',
+                status: 'running',
+                input: summarizeToolValue(b.input),
+                output: '',
+                error: '',
+                startedAt: at,
+                completedAt: 0,
+                durationMs: null,
+              });
+              currentToolId = b.id;
+              // TodoWrite 的入参就是当前的 todo 列表（与 hook 路径同一口径）
+              if (b.name === 'TodoWrite' && Array.isArray(b.input?.todos)) lastTodo = b.input.todos;
+            } else if (b.type === 'tool_result') {
+              const t = tools.get(b.tool_use_id);
+              if (t) {
+                t.status = b.is_error ? 'error' : 'done';
+                t.output = summarizeToolValue(b.content, 200);
+                t.completedAt = at;
+                t.durationMs = t.startedAt && at ? at - t.startedAt : null;
+                if (b.is_error) t.error = t.output;
+              }
+            }
+          }
+          text = texts.join(' ').trim();
         }
         if (text) lastText = text.slice(0, 200);
-        if (obj.timestamp) {
-          const t = Date.parse(obj.timestamp);
-          if (!isNaN(t)) lastTs = Math.max(lastTs, t);
-        }
+        if (obj.type === 'assistant' && at) lastAssistantAt = Math.max(lastAssistantAt, at);
+        // tool_result 也是 user 行，但它不是"用户刚发消息"——只有真实文本才刷新
+        if (obj.type === 'user' && text && at) lastUserAt = Math.max(lastUserAt, at);
       }
       if (obj.type === 'assistant' && obj.message?.usage) {
         const u = obj.message.usage;
@@ -163,8 +211,87 @@ export function parseTranscript(filePath) {
     // 缓存命中率 = cache_read / (input + cache_read)，范围 0-1
     cacheHitRate: hitDenom > 0 ? totalCacheRead / hitDenom : null,
   } : null;
-  if (!usage && !aiTitle && !firstPrompt && !lastText && !mode && !lastTs) return null;
-  return { usage, aiTitle, firstPrompt, lastMessage: lastText || null, cwd, mode, modelId, lastActivityAt: lastTs, replyState, replyStateAt };
+  // 旧轮次的 thinking 不能冒充"当前在想什么"：只保留最新用户输入之后产生的思考
+  if (thoughtAt < lastUserAt) thought = '';
+  // 最后一次 tool_use 是"当前工具"；它的 tool_result 已在上面回填状态
+  const tool = currentToolId ? tools.get(currentToolId) : (tools.size ? [...tools.values()][tools.size - 1] : null);
+  const activity = tool?.status === 'running'
+    ? [tool.name, tool.input].filter(Boolean).join(' · ').slice(0, 120)
+    : (lastUserAt > lastAssistantAt ? '等待模型响应' : (replyState === 'running' ? '思考中' : ''));
+  if (!usage && !aiTitle && !firstPrompt && !lastText && !mode && !lastTs && !thought && !tool) return null;
+  return {
+    usage, aiTitle, firstPrompt, lastMessage: lastText || null, cwd, mode, modelId,
+    lastActivityAt: lastTs, replyState, replyStateAt,
+    thought, tool: tool || null, todo: lastTodo, activity,
+  };
+}
+
+/* ---------- 原生会话源（transcript 实时内容） ---------- */
+
+let claudeFileCache = { at: 0, files: [] };
+
+/** 列出 ~/.claude/projects 下所有 transcript（5s 目录缓存；每次只 stat 文件） */
+function claudeTranscriptFiles() {
+  if (Date.now() - claudeFileCache.at < 5000) return claudeFileCache.files;
+  const root = path.join(homedir(), '.claude/projects');
+  const files = [];
+  try {
+    if (existsSync(root)) {
+      for (const dir of readdirSync(root)) {
+        const dirPath = path.join(root, dir);
+        try {
+          for (const f of readdirSync(dirPath)) {
+            if (f.endsWith('.jsonl')) files.push(path.join(dirPath, f));
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+  claudeFileCache = { at: Date.now(), files };
+  return files;
+}
+
+/** 列最近有写入的 Claude 会话（轻量索引，内容由 read 按需解析） */
+export function listClaudeNative({ since = 0, limit = 50 } = {}) {
+  const rows = [];
+  for (const filePath of claudeTranscriptFiles()) {
+    try {
+      const st = statSync(filePath);
+      if (st.mtimeMs < since) continue;
+      rows.push({
+        sessionId: path.basename(filePath, '.jsonl'),
+        provider: 'claude-code',
+        filePath,
+        mtimeMs: st.mtimeMs,
+        signature: `${st.mtimeMs}:${st.size}`,
+      });
+    } catch {}
+  }
+  rows.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return rows.slice(0, limit);
+}
+
+/** 读一个 Claude transcript → NativeSession */
+export function readClaudeNative(filePath) {
+  const r = parseTranscript(filePath);
+  if (!r) return null;
+  return {
+    provider: 'claude-code',
+    sessionId: path.basename(filePath, '.jsonl'),
+    cwd: r.cwd || '',
+    title: r.aiTitle || r.firstPrompt || '',
+    mode: r.mode || null,
+    model: r.modelId || '',
+    usage: r.usage ? { ...r.usage, maxTokens: contextWindowFor(r.modelId || undefined) } : null,
+    lastMessage: r.lastMessage || '',
+    thought: r.thought || '',
+    tool: r.tool || null,
+    todo: r.todo ?? null,
+    activity: r.activity || '',
+    replyState: r.replyState || null,
+    replyStateAt: r.replyStateAt || 0,
+    lastActivityAt: r.lastActivityAt || 0,
+  };
 }
 
 const adapter = {
@@ -179,6 +306,12 @@ const adapter = {
       .replace(/^\/+/, '')
       .replace(/[^a-zA-Z0-9-_]/g, '-');
     return `${enc}/${sessionId}.jsonl`;
+  },
+
+  /** 原生会话源：transcript 实时内容（thinking / tool_use / tool_result / TodoWrite） */
+  native: {
+    list: listClaudeNative,
+    read: (sessionId, row) => (row?.filePath ? readClaudeNative(row.filePath) : null),
   },
 
   /** 统一文件解析：Claude transcript → SessionFileInfo */

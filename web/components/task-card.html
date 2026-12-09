@@ -16,8 +16,31 @@
       --brand: 212 92% 63%;       /* ZCode 蓝 #58A6FF */
       --brand-soft: 212 92% 63%;
     }
+    :host([data-provider='qwen']) {
+      --brand: 265 85% 65%;       /* Qwen 紫 */
+      --brand-soft: 265 85% 65%;
+    }
+    :host([data-provider='gemini']) {
+      --brand: 217 91% 60%;       /* Gemini 蓝 */
+      --brand-soft: 217 91% 60%;
+    }
+    :host([data-provider='kimi']) {
+      --brand: 170 70% 45%;       /* Kimi 青 */
+      --brand-soft: 170 70% 45%;
+    }
+    :host([data-provider='minimax']) {
+      --brand: 20 90% 55%;        /* MiniMax 橙 */
+      --brand-soft: 20 90% 55%;
+    }
+    :host([data-provider='antigravity']) {
+      --brand: 280 75% 62%;       /* Antigravity 紫罗兰 */
+      --brand-soft: 280 75% 62%;
+    }
     :host {
       display: block;
+      /* 未单独配色的 provider 用中性蓝，避免 --brand 未定义导致 hsl() 失效 */
+      --brand: 212 92% 63%;
+      --brand-soft: 212 92% 63%;
     }
     .card {
       position: relative;
@@ -130,6 +153,28 @@
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+    /* 当前思考（原生源提供）：淡淡一行，最多两行 */
+    .thought {
+      font-size: 0.74rem;
+      color: hsl(var(--muted-foreground));
+      margin-top: 4px;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      opacity: 0.82;
+    }
+    .thought .tag {
+      display: inline-block;
+      font-size: 0.66rem;
+      padding: 0 5px;
+      margin-right: 5px;
+      border-radius: 4px;
+      border: 1px solid hsl(var(--border));
+      color: hsl(var(--brand));
+      vertical-align: 1px;
     }
     .todos {
       margin-top: 8px;
@@ -268,10 +313,11 @@
       </div>
       <div class="meta">
         <span class:hidden="!modelLabel"><i class="aw-ic" data-lucide="cpu"></i>{{modelLabel}}</span>
-        <span class:hidden="!lastTool"><i class="aw-ic" data-lucide="wrench"></i>{{lastTool}}</span>
+        <span class:hidden="!toolLine"><i class="aw-ic" data-lucide="wrench"></i>{{toolLine}}</span>
         <span class:hidden="!subagentRunning"><i class="aw-ic" data-lucide="git-branch"></i>子代理 ×{{subagentRunning}}</span>
       </div>
       <div class="msg" class:hidden="!lastMessage">{{lastMessage}}</div>
+      <div class="thought" class:hidden="!thought"><span class="tag">思考</span>{{thought}}</div>
       <div class="todos" class:hidden="!todo.length">
         <o-fill :value="todo">
           <div class="todo" class:done="$data.status === 'completed' || $data.status === 'done'">
@@ -324,6 +370,8 @@
           logoUrl: '',
           modelLabel: '',
           lastTool: '',
+          toolLine: '',
+          thought: '',
           lastMessage: '',
           todo: [],
           usage: null,
@@ -375,10 +423,18 @@
             this.stateLabel = STATE_LABELS[s.state] || s.state || '';
             this.modeLabel = MODE_LABELS[s.mode] || (s.mode ? String(s.mode) : '');
             // 统一用 SVG logo（内容占满画布，可染色：claude/codex 单色品牌 logo，zcode 品牌色方块+白Z）
-            this.logoUrl = '/assets/logos/' + (s.provider || 'zcode') + '.svg';
+            // 没有品牌图的新 agent 统一用 generic 占位，避免 img 404
+            const LOGO_PROVIDERS = new Set(['claude-code', 'codex', 'zcode']);
+            const logoName = LOGO_PROVIDERS.has(s.provider || '') ? s.provider : 'generic';
+            this.logoUrl = '/assets/logos/' + logoName + '.svg';
             // 会话正在使用的模型名（zcode=model.modelId / claude=transcript 的 message.model）
             this.modelLabel = s.model || '';
             this.lastTool = s.lastTool || '';
+            // 原生源给了"当前动作"（工具名 + 入参）就优先展示；否则退回最后工具名
+            this.toolLine = s.activity || this.lastTool || '';
+            // 思考只在会话真正活跃时展示；空闲/结束卡片保留最后消息即可，避免旧思考误导
+            const active = s.state === 'running' || s.state === 'compacting' || s.state === 'awaiting_approval';
+            this.thought = active ? (s.thought || '') : '';
             this.lastMessage = s.lastMessage || '';
             this.todo = s.todo || [];
             this.usage = s.usage || {};

@@ -9,7 +9,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 
@@ -61,14 +61,28 @@ test('lookupConfigContextWindow：providerId+modelId 精确匹配优先于按名
   assert.equal(lookupConfigContextWindow(map, undefined, 'glm-x'), 128000); // 无 providerId 退回 byModel
   assert.equal(lookupConfigContextWindow(map, 'p9', 'glm-x'), 128000); // providerId 不匹配也退回
   assert.equal(lookupConfigContextWindow(map, 'p2', 'unknown'), null);
+  // ZCode 实际 modelId 带组织前缀，config 里按不带前缀的模型名存 → base 名兜底
+  assert.equal(lookupConfigContextWindow(map, 'p9', 'deepseek/glm-x'), 128000);
+  assert.equal(lookupConfigContextWindow(map, 'p9', 'deepseek/unknown'), null);
 });
 
 test('contextWindowFor：providerId 参与用户配置查找（真实 v2 config 冒烟）', () => {
-  // 本机 ZCode 用户配置：muse-spark-1.3-contributor（1M，catalog 里没有）——修复的原始回归
-  if (!existsSync(path.join(homedir(), '.zcode', 'v2', 'config.json'))) return;
-  assert.equal(zcodeConfigContextWindow('c149c90b-65d1-48eb-8f5d-31743d87dfeb', 'muse-spark-1.3-contributor'), 1000000);
-  assert.equal(zcodeConfigContextWindow('6bc279e5-af28-49fc-b671-01740e15f23e', 'omen-alpha'), 1000000);
-  assert.equal(contextWindowFor('muse-spark-1.3-contributor', 'c149c90b-65d1-48eb-8f5d-31743d87dfeb'), 1000000);
+  const cfgPath = path.join(homedir(), '.zcode', 'v2', 'config.json');
+  if (!existsSync(cfgPath)) return;
+  // 模型/provider 会随用户配置变化，不写死 ID；从当前配置里找一个带 limit.context 的模型，
+  // 验证 providerId+modelId 精确查找与 contextWindowFor 的同一路径
+  const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+  let found = null;
+  for (const [pid, prov] of Object.entries(cfg.provider || {})) {
+    for (const [mid, m] of Object.entries(prov?.models || {})) {
+      const cw = m?.limit?.context;
+      if (typeof cw === 'number' && cw > 0) { found = { pid, mid, cw }; break; }
+    }
+    if (found) break;
+  }
+  if (!found) return;
+  assert.equal(zcodeConfigContextWindow(found.pid, found.mid), found.cw);
+  assert.equal(contextWindowFor(found.mid, found.pid), found.cw);
 });
 
 test('zcode catalog 候选目录：Windows/macOS/Linux 三端都枚举到（多端回归保护）', () => {

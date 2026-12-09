@@ -11,10 +11,20 @@
   - 回复模式（询问 / 自动 / 计划 / 接受编辑 / 完全访问，各家归一化）
   - 会话在用的**模型名**（zcode=model.modelId / claude=transcript 的 message.model / codex=turn_context 的 payload.model）
   - **子代理运行计数**（ZCode 读官方 db turn_usage，Claude/Codex 走 SubagentStart/Stop hook）
-  - 最后工具名
-  - todo 待办列表（从 `TodoWrite` / `update_plan` 工具解析）
-  - 上下文使用进度条（从 rollout / transcript 文件 tail 解析 token 用量；容量按 用户模型配置（`~/.zcode/v2/config.json` 的 limit.context，含第一方/自添加模型）→ 安装目录 model catalog（Windows 从注册表解析安装路径）→ 模型名已知表 的顺序读取，兜底 200k）
+  - **当前动作**（如 `Bash · git status` / `思考中` / `等待模型响应`）与最后工具名
+  - **当前思考**（Claude thinking / Codex reasoning / ZCode reasoning，活跃时展示、截断 240 字）
+  - todo 待办列表（ZCode 官方 `todo` 表 / Claude `TodoWrite` / Codex `update_plan`）
+  - 上下文使用进度条（ZCode 官方 db `message.tokens`；Claude transcript / Codex rollout 的 usage；容量按 用户模型配置（`~/.zcode/v2/config.json` 的 limit.context，含第一方/自添加模型）→ 安装目录 model catalog（Windows 从注册表解析安装路径）→ 模型名已知表 的顺序读取，兜底 200k）
   - 最后消息摘要
+- **原生会话源（零 hook 观察）**：除 hook 外，直接读各家官方存储，未装 hook 也能看到正在跑的会话：
+  - **Claude Code / Codex / ZCode**：完整内容（思考 / 工具 / todo / 真实用量 / 状态）
+  - **Qwen Code**：`~/.qwen/projects/<cwd>/chats/*.jsonl`（标题 / 最后消息 / 模型 / 回复状态）
+  - **Gemini CLI**：`~/.gemini/tmp/<hash>/chats/session-*.json(l)`（工具 / token / 状态；项目路径读 `projects.json`）
+  - **Kimi Code**：`~/.kimi-code/sessions/*/wire.jsonl` + `state.json`（思考 / 工具 / 状态）
+  - **MiniMax Code**：`~/.minimax/v2/sqlite/runtime-state.sqlite` + `v2/sessions/*/messages.jsonl`
+  - **Antigravity**：`~/.gemini/antigravity/conversation_summaries.db`（标题 / 状态 / 工作区 / 最近消息）
+  - 引擎每 1.5s 做一次变化检测（文件 mtime:size / db time_updated），字段有变化才广播；hook 仍是状态权威，原生源负责内容与用量
+- **兼容面**：新 agent 只需实现 `native.list/read` 两个方法，hub / ws / 前端 / 状态机全部复用；没有品牌图的 agent 自动用通用占位 logo
 - **声音播报**：提醒音 / 语音播报两种模式
   - **提醒音**（Web Audio 合成）：内置 6 种提示音，每状态可独立开关 + 选音
   - **语音播报**：播报「会话标题 + 状态」，`edge-tts`（微软免费神经语音）优先，失败 / 无网络自动降级到系统语音；可选手音、语速、每状态独立开关
@@ -32,6 +42,9 @@ npm start          # 启动服务，默认 http://0.0.0.0:8799
 ```
 
 ### 安装 hook 配置（自动）
+
+> hook 现在是**可选增强**：不装也能通过原生源看到会话、思考、工具、todo 和用量；
+> 装 hook 后才能拿到即时的状态变化（提问 / 审批 / 结束）与声音播报。
 
 ```bash
 npm run hooks:install              # 安装全部三家
@@ -62,23 +75,49 @@ npm run hooks:uninstall
 
 > 注意：hook 转发默认指向 `127.0.0.1:<端口>`（`AW_HOOK_URL`），只在 Mac 本机生效。
 > 若 agent 客户端跑在**另一台机器**上要连到本服务，启动时设 `AW_HOOK_URL=http://<Mac-IP>:<端口> npm start`。
+>
+> 原生源默认只回补启动前 5 分钟内有活动的会话；想看到最近 2 小时跑过的任务：
+> `AW_NATIVE_WINDOW_MS=7200000 npm start`。
+
+## 支持的 Agent
+
+| Agent | 观察方式 | 状态 | 思考 / 工具 | todo | 用量 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | hook + transcript | ✅ | ✅ | ✅ | ✅ | 完整 |
+| Codex | hook + rollout / state_5.sqlite | ✅ | ✅ | ✅ | ✅ | 完整 |
+| ZCode | hook + 官方 db | ✅ | ✅ | ✅ | ✅ | 完整 |
+| Qwen Code | `~/.qwen/projects/**/chats/*.jsonl` | ✅ | 有则解析 | 有则解析 | 有则解析 | 无 hook |
+| Gemini CLI | `~/.gemini/tmp/<hash>/chats/session-*.json(l)` | ✅ | 有则解析 | 有则解析 | ✅ | 无 hook；项目路径读 `projects.json` |
+| Kimi Code | `~/.kimi-code/sessions/*/wire.jsonl` | ✅ | ✅ | 有则解析 | 有则解析 | 无 hook |
+| MiniMax Code | `~/.minimax/v2/sqlite/runtime-state.sqlite` | ✅ | 有则解析 | 有则解析 | 有则解析 | 无 hook |
+| Antigravity | `~/.gemini/antigravity/conversation_summaries.db` | ✅ | – | – | – | 元数据级（单会话 db 是 protobuf，暂不硬解） |
+
+> ✅ = 已实现；「有则解析」= 该 agent 的记录里出现工具/用量事件时解析，没有就不显示。
+> 本机实际安装并端到端验证：Claude Code、Codex、ZCode、Antigravity；其余按官方/Mira 已验证格式实现，用合成 fixture 覆盖。
 
 ## 架构
 
+两条数据通道，汇入同一个状态中枢：
+
 ```
-agent hook (HTTP POST / stdin curl)
-        │
-        ▼
-POST /api/hooks/:provider      ← 统一入口（src/hooks/ingest.js）
-        ▼
-src/adapters/<provider>/       ← 目录级适配层（payload 归一化）
-        ▼
-src/hub.js                     ← 状态中枢（纯内存 Map + 状态机 + 广播）
-        ▼
-src/ws.js                      ← WebSocket 广播（snapshot / state_change）
-        ▼
-web/  ofa.js 前端（首页卡片流 + 设置页 + 声音播报）
+① hook（状态权威）                       ② 原生源（内容权威）
+agent hook (HTTP POST / stdin curl)      Claude transcript / Codex rollout / ZCode db
+        │                                        │
+        ▼                                        ▼
+POST /api/hooks/:provider               src/native-engine.js（1.5s 变化检测 + 字段 diff）
+        │                                        │
+        └──────────────┬─────────────────────────┘
+                       ▼
+              src/hub.js（纯内存 Map + 状态机 + 广播）
+                       ▼
+              src/ws.js（snapshot / state_change / session_update）
+                       ▼
+              web/  ofa.js 前端（首页卡片流 + 设置页 + 声音播报）
 ```
+
+- **hook** 负责状态：prompt → running、PermissionRequest → 等待审批、AskUserQuestion → 等待回复、Stop → 已完成/后台任务、SessionEnd → 已结束
+- **原生源** 负责内容：思考、当前工具/入参/结果、todo、真实 token 用量、模型名；只补字段，不抢审批/提问等主动状态
+- 两家都有会话时，hub 按字段 diff 合并，避免两套口径来回覆盖
 
 ```
 agent-watch/
@@ -87,7 +126,8 @@ agent-watch/
 │   ├── config.js              # 端口 / host / hook 转发地址
 │   ├── hub.js                 # 会话状态中枢 + 状态机
 │   ├── ws.js                  # WebSocket 广播
-│   ├── tailer.js              # rollout/transcript 文件 tail（上下文用量）
+│   ├── native-engine.js       # 原生源引擎：发现 + 读取 + 字段 diff + 状态收敛
+│   ├── tailer.js              # 无 native 的 provider 才用的文件 tail 兜底
 │   ├── scanner.js             # 启动扫描：恢复历史活跃会话（回显正在跑的任务）
 │   ├── zcode-turns.js         # ZCode 轮次轮询：官方 db turn_usage 识别手动中断 + 子代理计数
 │   ├── session-files.js       # 会话本地文件统一访问层（tailer/hook/扫描共用）
@@ -96,10 +136,20 @@ agent-watch/
 │   ├── hooks/ingest.js        # POST /api/hooks/:provider
 │   └── adapters/              # ★ 扩展点：新增 agent 加目录
 │       ├── index.js           # 注册表 + 公共字段提取
-│       ├── common.js          # 各家共用的 payload 字段提取
-│       ├── claude-code/       # Claude Code adapter
-│       ├── codex/             # Codex adapter
-│       └── zcode/             # ZCode adapter
+│   ├── common.js              # 各家共用的 payload 字段提取
+│   ├── native-utils.js        # 原生源共用：文件索引 / JSONL / 文本 / 时间 / workspace URI
+│   ├── tool.js                # 工具入参/结果摘要 + 状态归一（各家共用）
+│   ├── claude-code/           # Claude Code adapter（含 native：transcript）
+│   ├── codex/                 # Codex adapter（含 native：rollout + state_5.sqlite）
+│   ├── zcode/                 # ZCode adapter（含 native：官方 db）
+│   │   ├── index.js
+│   │   ├── native.js          # message/part/tool_usage/todo/turn_usage 读取
+│   │   └── mode.js            # 权限模式归一化（避免循环依赖）
+│   ├── qwen/                  # Qwen Code（native：chats/*.jsonl）
+│   ├── gemini/                # Gemini CLI（native：session-*.json(l) + projects.json）
+│   ├── kimi/                  # Kimi Code（native：wire.jsonl + state.json）
+│   ├── minimax/               # MiniMax Code（native：runtime-state.sqlite + messages.jsonl）
+│   └── antigravity/           # Antigravity（native：conversation_summaries.db）
 ├── scripts/
 │   ├── install-hooks.js       # 自动写三家 hook 配置（带备份）
 │   └── uninstall-hooks.js
@@ -136,6 +186,11 @@ export default {
     // 把 grok 的 hook payload 归一化为统一事件模型
     return { provider: 'grok', sessionId: getSessionId(payload), event: EVENTS.SESSION_START, ... };
   },
+  // 可选：原生会话源（不装 hook 也能看到内容与用量）
+  native: {
+    list({ since, limit }) { /* 返回 [{ sessionId, provider, signature, filePath? }] */ },
+    read(sessionId, row) { /* 返回 NativeSession：usage/lastMessage/thought/tool/todo/activity/replyState */ },
+  },
 };
 ```
 
@@ -144,6 +199,7 @@ export default {
 1. `src/adapters/index.js` 的 `listAdapters()` 加 `'grok'`
 2. `scripts/install-hooks.js` 加 installers 条目
 3. `web/assets/logos/` 加 logo SVG
+4. （可选）实现 `native.list/read` → 自动接入 `src/native-engine.js`，无需改 hub/ws/前端
 
 ## 状态机
 
@@ -163,12 +219,15 @@ created → running → awaiting_approval → running
 
 ## 已知限制
 
-- **模型名**：各家来源不同（ZCode rollout / Claude transcript message.model / Codex turn_context），格式与字段可能随版本变更，解析容错，取不到则不显示
+- **模型名**：各家来源不同（ZCode 官方 db `message.modelId` / Claude transcript message.model / Codex turn_context），格式与字段可能随版本变更，解析容错，取不到则不显示
 - **子代理计数**：ZCode 靠轮询官方 db（子代理会话 `sess_subagent_*` 的 parent_id + turn_usage running）；Claude/Codex 走 `SubagentStart/SubagentStop` hook
 - **语音播报**依赖微软 Edge 免费 TTS 接口（`speech.platform.bing.com`，边缘接口不保证长期稳定），失败 / 无网络时前端自动降级到浏览器 `speechSynthesis` 系统语音
-- **上下文用量**依赖内部文件格式（ZCode rollout / Claude transcript / Codex rollout 官方标注可能变更），解析容错，变更时降级为不显示
-- **todo 列表**：三家均无官方 todo hook，通过捕获 `TodoWrite`（Claude/ZCode）或 `update_plan`（Codex）工具调用解析
-- **启动扫描回显**：服务启动时自动恢复活跃会话，无需额外存储——三家都读**官方数据源**（不依赖 hook 猜测）：
+- **原生源延迟**：引擎每 1.5s 轮询一次（文件看 mtime:size，ZCode 看 `session.time_updated`），内容变化后有最多约 1.5s 延迟；hook 事件仍是即时状态信号
+- **上下文用量**依赖官方存储（ZCode `message.tokens` / Claude transcript usage / Codex rollout token_count），官方格式变更时解析容错、降级为不显示
+- **todo 列表**：ZCode 读官方 `todo` 表（权威）；Claude 捕获 `TodoWrite` 工具调用；Codex 捕获 `update_plan` 的 plan
+- **扩展 agent 的覆盖深度**：Qwen Code / Gemini CLI / Kimi Code / MiniMax Code / Antigravity 没有 hook，状态靠官方存储推断；Antigravity 目前只做元数据级（标题/状态/工作区/最近消息），单会话 `conversations/<id>.db` 是 protobuf，暂不解析 thinking/工具/todo/用量
+- **格式稳定性**：扩展 agent 的解析按官方 / Mira 已验证结构实现；本机未安装的（Qwen/Gemini/Kimi/MiniMax）用合成 fixture 覆盖，官方改格式时需要更新对应 adapter
+- **启动扫描回显**：服务启动时自动恢复活跃会话，无需额外存储——Claude/Codex/ZCode 由 scanner 读官方索引，其余由 native-engine 在 `AW_NATIVE_WINDOW_MS`（默认 5 分钟）窗口内回补：
   - **Claude Code**：`~/.claude/projects` 下最近写入的 transcript（文件 mtime = 真实对话活动；打开了但没对话的进程没有 jsonl，不会误报成任务；最后一条消息是 user → running，否则 waiting_input）
   - **Codex**：`~/.codex/state_5.sqlite` 的 `threads` 表（官方会话索引：title/cwd/tokens_used/recency_at_ms/archived）
   - **ZCode**：`~/.zcode/cli/db/db.sqlite` 的 `session` 表（title/directory/time_updated/time_archived）
