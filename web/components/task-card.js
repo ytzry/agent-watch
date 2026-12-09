@@ -40,8 +40,8 @@ function fmtTokens(n) {
   return Math.round(n / 1e3) + 'k';
 }
 
-/** 任务卡片（纯展示组件，状态变化由 Home 的 WS 快照驱动） */
-export function TaskCard({ session }) {
+/** 任务卡片（纯展示组件，状态变化由 Home 的 WS 快照驱动；点击/回车打开会话详情） */
+export function TaskCard({ session, onOpen }) {
   const s = session || {};
   const state = s.state || '';
   const stateLabel = STATE_LABELS[state] || state || '';
@@ -68,9 +68,28 @@ export function TaskCard({ session }) {
   const subagentRunning = s.subagentRunning || 0;
   const timeLabel = formatTime(s.updatedAt);
   const badgeClass = `aw-badge state-${state}`;
+  const openDetail = () => {
+    if (typeof onOpen === 'function') onOpen();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      openDetail();
+    }
+  };
 
   return html`
-    <div class="aw-task-card" data-provider=${provider}>
+    <div
+      class="aw-task-card"
+      data-provider=${provider}
+      role="button"
+      tabindex="0"
+      aria-haspopup="dialog"
+      aria-label=${`查看会话详情：${title}`}
+      title="查看会话详情"
+      onClick=${openDetail}
+      onKeyDown=${onKeyDown}
+    >
       <div class="card">
         <div class="bg-logo"><img src=${logoUrl} alt="" /></div>
         <div class="main">
