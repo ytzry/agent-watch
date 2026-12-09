@@ -26,7 +26,7 @@ import { summarizeToolValue } from '../tool.js';
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
-import { homedir } from 'node:os';
+import { codexConfigPath, codexSessionsDir, codexStateDbPath } from '../../paths.js';
 
 const eventMap = {
   SessionStart: EVENTS.SESSION_START,
@@ -95,7 +95,7 @@ function normalizeCodexApproval(raw) {
  *    content[].type === 'input_text'（实测；非 text）
  *  - 最后 assistant 文字：response_item message role=assistant content[].type === 'output_text'
  *  - 会话最后一条消息也可能是 event_msg payload.type === 'agent_message' 的 message（旁白）
- *  - mode 不在 rollout 里，由 scanner 从 threads.approval_mode 传入（parseSessionFile 不解析）
+ *  - mode 不在 rollout 里；原生源由 threads.approval_mode 补齐（parseSessionFile 不解析）
  */
 export function parseRollout(filePath) {
   const body = readFileTail(filePath, 512 * 1024);
@@ -285,7 +285,7 @@ let codexFileCache = { at: 0, files: [] };
 /** 列出 ~/.codex/sessions 下所有 rollout（5s 目录缓存；每次只 stat 文件） */
 function codexRolloutFiles() {
   if (Date.now() - codexFileCache.at < 5000) return codexFileCache.files;
-  const root = path.join(homedir(), '.codex/sessions');
+  const root = codexSessionsDir();
   const files = [];
   const walk = (dir) => {
     try {
@@ -333,7 +333,7 @@ function codexThreadMeta(sessionId) {
   if (!sessionId) return null;
   try {
     if (!threadsDb) {
-      const dbPath = path.join(homedir(), '.codex/state_5.sqlite');
+      const dbPath = codexStateDbPath();
       if (!existsSync(dbPath)) return null;
       threadsDb = new DatabaseSync(dbPath, { readOnly: true });
     }
@@ -376,8 +376,8 @@ const adapter = {
   name: 'codex',
   displayName: 'Codex',
   logo: 'codex',
-  hookConfigPath: '~/.codex/config.toml',
-  transcriptDir: '~/.codex/sessions',
+  hookConfigPath: codexConfigPath(),
+  transcriptDir: codexSessionsDir(),
   transcriptPattern: (sessionId) => `${sessionId}.jsonl`,
 
   /** 原生会话源：rollout 实时内容（reasoning / function_call / output / update_plan） */
@@ -396,7 +396,7 @@ const adapter = {
       lastMessage: r.lastMessage,
       cwd: r.cwd || '',
       sessionId: r.sessionId || '',
-      mode: null, // 由 scanner 从 threads.approval_mode 传入
+      mode: null, // 由原生源从 threads.approval_mode 补齐
       model: r.model || '',
       lastActivityAt: 0,
       replyState: null,

@@ -7,8 +7,7 @@
  * 安装之后新增的内容一起回滚掉（已实际造成过 MCP 丢失）。
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import path from 'node:path';
+import { claudeSettingsPath, codexConfigPath, zcodeCliConfigPath } from '../src/paths.js';
 
 // 与 install-hooks.js 中各 installer 写入的事件清单保持一致
 const CLAUDE_EVENTS = [
@@ -20,12 +19,6 @@ const ZCODE_EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
   'PostToolUseFailure', 'PermissionRequest', 'Stop',
 ];
-
-function expandHome(p) {
-  if (p === '~') return homedir();
-  if (p.startsWith('~/')) return path.join(homedir(), p.slice(2));
-  return p;
-}
 
 /**
  * 只删除 agent-watch 安装的 hook 事件。
@@ -59,7 +52,7 @@ function stripHooksJson(filePath, { events, nested = false }) {
 
 /* ---------- Claude Code ---------- */
 function uninstallClaude() {
-  const file = expandHome('~/.claude/settings.json');
+  const file = claudeSettingsPath();
   console.log(`\n[Claude Code] ${file}`);
   if (!existsSync(file)) return console.log('  不存在，跳过');
   stripHooksJson(file, { events: CLAUDE_EVENTS });
@@ -67,7 +60,7 @@ function uninstallClaude() {
 
 /* ---------- Codex（按标记段落移除，本身即精确） ---------- */
 function uninstallCodex() {
-  const file = expandHome('~/.codex/config.toml');
+  const file = codexConfigPath();
   console.log(`\n[Codex] ${file}`);
   if (!existsSync(file)) return console.log('  不存在，跳过');
   const content = readFileSync(file, 'utf8');
@@ -80,7 +73,7 @@ function uninstallCodex() {
 
 /* ---------- ZCode ---------- */
 function uninstallZCode() {
-  const file = expandHome('~/.zcode/cli/config.json');
+  const file = zcodeCliConfigPath();
   console.log(`\n[ZCode] ${file}`);
   if (!existsSync(file)) return console.log('  不存在，跳过');
   stripHooksJson(file, { events: ZCODE_EVENTS, nested: true });

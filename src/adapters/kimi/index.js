@@ -10,12 +10,12 @@
  * 无 hook，纯观察；工具/思考有则解析。
  */
 import { existsSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { kimiHome } from '../../paths.js';
 import path from 'node:path';
 import { summarizeToolValue } from '../tool.js';
 import { makeFileLister, parseJsonl, parseJsonFile, textOf, parseTime, signatureOf } from '../native-utils.js';
 
-const ROOT = process.env.KIMI_CODE_HOME?.trim() || path.join(homedir(), '.kimi-code');
+const ROOT = kimiHome();
 const listFiles = makeFileLister(ROOT, { recursive: true, match: (p, name) => name === 'wire.jsonl' });
 
 function readState(sessionDir) {

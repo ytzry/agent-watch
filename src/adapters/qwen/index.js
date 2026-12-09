@@ -6,13 +6,13 @@
  * 没有 hook，纯观察：标题/最后消息/模型/回复状态；工具与 todo 有则解析、没有不显示。
  */
 import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { qwenProjectsDir } from '../../paths.js';
 import path from 'node:path';
 import { contextWindowFor } from '../../session-utils.js';
 import { summarizeToolValue } from '../tool.js';
 import { makeFileLister, parseJsonl, textOf, parseTime, signatureOf } from '../native-utils.js';
 
-const ROOT = path.join(homedir(), '.qwen', 'projects');
+const ROOT = qwenProjectsDir();
 const listFiles = makeFileLister(ROOT, { recursive: true, match: (p) => p.includes('/chats/') && p.endsWith('.jsonl') });
 
 /** Qwen 项目目录名 → cwd（与 Claude 的编码一致：/ → -，原 - → --） */

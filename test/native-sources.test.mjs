@@ -138,9 +138,30 @@ test('ZCode db：message / part / tool_usage / todo / turn_usage', () => {
   assert.equal(s.tool.durationMs, 200);
   assert.equal(s.todo.length, 2);
   assert.equal(s.replyState, 'running'); // 最新 assistant finish=tool-calls
+  assert.equal(s.initialState, 'idle'); // 轮次表已完成 → 回显为 idle（优先于消息尾部）
   assert.equal(s.lastActivityAt, 2000);
   assert.equal(s.usage.contextTokens, 100);
   assert.equal(s.usage.cacheReadTokens, 60);
+  db.close();
+});
+
+test('ZCode db：手动中断的轮次回显为 ended', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`
+    CREATE TABLE session (id TEXT, title TEXT, directory TEXT, permission TEXT, time_updated INTEGER, time_archived INTEGER);
+    CREATE TABLE message (id TEXT, session_id TEXT, sequence INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+    CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, sequence INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
+    CREATE TABLE turn_usage (session_id TEXT, status TEXT, cancelled_by_user INTEGER, completed_at INTEGER);
+  `);
+  db.prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, 0)').run('sess_cancel', 'T', '/tmp/proj', null, 3000);
+  db.prepare('INSERT INTO message VALUES (?, ?, ?, ?, ?, ?)').run('m1', 'sess_cancel', 1, 1000, 1000, JSON.stringify({ role: 'user', time: { created: 1000 } }));
+  db.prepare('INSERT INTO message VALUES (?, ?, ?, ?, ?, ?)').run('m2', 'sess_cancel', 2, 2000, 2000, JSON.stringify({ role: 'assistant', finish: 'tool-calls', time: { created: 2000 } }));
+  db.prepare('INSERT INTO turn_usage VALUES (?, ?, ?, ?)').run('sess_cancel', 'cancelled', 1, 3000);
+
+  const s = readZcodeNativeFromDb(db, 'sess_cancel');
+  assert.ok(s);
+  assert.equal(s.replyState, 'running'); // 取消不补写 model_io，消息尾部仍是 tool-calls
+  assert.equal(s.initialState, 'ended'); // 启动回显以 turn_usage 的终态为准
   db.close();
 });
 
@@ -191,4 +212,12 @@ test('applyNativeSnapshot：不回补历史 / 不覆盖审批 / 新活动唤醒 
   hub.ensureSession('s2', 'zcode', { state: STATES.IDLE, stateChangedAt: now - 5000, lastActivityAt: now - 5000 });
   applyNativeSnapshot({ sessionId: 's2', provider: 'zcode', replyState: 'running', replyStateAt: now - 1000, lastActivityAt: now - 1000 }, { startedAt: now });
   assert.equal(hub.sessions.get('s2').state, STATES.RUNNING);
+
+  // adapter 明确给出的终态优先（ZCode turn_usage 手动中断 → ended）
+  const createdNew = applyNativeSnapshot(
+    { sessionId: 's4', provider: 'zcode', initialState: 'ended', lastActivityAt: now },
+    { startedAt: now },
+  );
+  assert.equal(createdNew, true);
+  assert.equal(hub.sessions.get('s4').state, STATES.ENDED);
 });

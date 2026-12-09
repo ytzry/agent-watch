@@ -21,7 +21,7 @@ import { readFileTail, contextWindowFor } from '../../session-utils.js';
 import { summarizeToolValue } from '../tool.js';
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { homedir } from 'node:os';
+import { claudeSettingsPath, claudeProjectsDir } from '../../paths.js';
 
 const eventMap = {
   SessionStart: EVENTS.SESSION_START,
@@ -233,7 +233,7 @@ let claudeFileCache = { at: 0, files: [] };
 /** 列出 ~/.claude/projects 下所有 transcript（5s 目录缓存；每次只 stat 文件） */
 function claudeTranscriptFiles() {
   if (Date.now() - claudeFileCache.at < 5000) return claudeFileCache.files;
-  const root = path.join(homedir(), '.claude/projects');
+  const root = claudeProjectsDir();
   const files = [];
   try {
     if (existsSync(root)) {
@@ -298,8 +298,8 @@ const adapter = {
   name: 'claude-code',
   displayName: 'Claude Code',
   logo: 'claude-code',
-  hookConfigPath: '~/.claude/settings.json',
-  transcriptDir: '~/.claude/projects',
+  hookConfigPath: claudeSettingsPath(),
+  transcriptDir: claudeProjectsDir(),
   transcriptPattern: (sessionId, cwd) => {
     // ~/.claude/projects/<cwd 编码>/<sessionId>.jsonl
     const enc = (cwd || '')

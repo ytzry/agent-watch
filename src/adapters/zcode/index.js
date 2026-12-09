@@ -27,6 +27,7 @@ import { readFileTail, contextWindowFor } from '../../session-utils.js';
 import { statSync } from 'node:fs';
 import { normalizeZcodeMode } from './mode.js';
 import { listZcodeNative, readZcodeNative } from './native.js';
+import { zcodeCliConfigPath, zcodeRolloutDir } from '../../paths.js';
 
 const ASK_TOOLS = new Set(['AskUserQuestion', 'ask_user', 'ask']);
 
@@ -192,8 +193,8 @@ const adapter = {
   name: 'zcode',
   displayName: 'ZCode',
   logo: 'zcode',
-  hookConfigPath: '~/.zcode/cli/config.json',
-  rolloutDir: '~/.zcode/cli/rollout',
+  hookConfigPath: zcodeCliConfigPath(),
+  rolloutDir: zcodeRolloutDir(),
   rolloutPattern: (sessionId) => `model-io-sess_${sessionId}.jsonl`,
   subagentPattern: (sessionId) => `model-io-sess_subagent_*`,
 

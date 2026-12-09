@@ -8,7 +8,6 @@ import { setupWs } from './src/ws.js';
 import ingestRouter, { applyEvent, projectFromCwd } from './src/hooks/ingest.js';
 import { EVENTS, getAdapter, listAdapters } from './src/adapters/index.js';
 import { watchSessionFile } from './src/tailer.js';
-import { scanAndRestore } from './src/scanner.js';
 import { startZcodeTurnPoller } from './src/zcode-turns.js';
 import { startNativeEngine } from './src/native-engine.js';
 import { synthesizeEdgeTts } from './src/edge-tts.js';
@@ -82,8 +81,6 @@ server.listen(config.port, config.host, () => {
   console.log(`[agent-watch] listening on http://${config.host}:${config.port}`);
   console.log(`[agent-watch] hook 入口: POST ${config.hookBaseUrl}/api/hooks/:provider`);
   console.log(`[agent-watch] 已注册适配器: ${listAdapters().join(', ')}`);
-  // 启动时扫描回显活跃会话（服务重启 / 启动前就在跑的会话）
-  scanAndRestore();
   // ZCode 轮次状态轮询：手动中断不发 hook，靠官方 db turn_usage 的 cancelled 行收敛状态
   startZcodeTurnPoller();
   // 原生会话引擎：读各家官方存储（Claude transcript / Codex rollout / ZCode db），

@@ -13,7 +13,7 @@
  */
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { homedir } from 'node:os';
+import { antigravityHomes } from '../../paths.js';
 import path from 'node:path';
 import { parseTime, workspaceFromUris } from '../native-utils.js';
 
@@ -31,9 +31,7 @@ function dbPathIn(dir) {
 
 /** 候选目录（antigravity / antigravity-cli） */
 export function antigravityDirs() {
-  const home = homedir();
-  return [path.join(home, '.gemini', 'antigravity'), path.join(home, '.gemini', 'antigravity-cli')]
-    .filter((d) => existsSync(dbPathIn(d)));
+  return antigravityHomes().filter((d) => existsSync(dbPathIn(d)));
 }
 
 function openDb(dir) {

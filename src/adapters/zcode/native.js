@@ -10,13 +10,12 @@
  */
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
-import { homedir } from 'node:os';
+import { zcodeDbPath } from '../../paths.js';
 import { contextWindowFor } from '../../session-utils.js';
 import { summarizeToolValue, normalizeToolStatus } from '../tool.js';
 import { parseZCodePermission } from './mode.js';
 
-const DB_PATH = path.join(homedir(), '.zcode/cli/db/db.sqlite');
+const DB_PATH = zcodeDbPath();
 
 let db = null;
 
@@ -208,11 +207,23 @@ export function readZcodeNativeFromDb(database, sessionId) {
   const lastActivityAt = Math.max(lastUserAt, lastAssistantAt, 0) || 0;
   const activity = buildActivity(tool, replyState, lastUserAt, lastAssistantAt);
 
+  // 启动回显状态：轮次终态比最后一条消息更新时，以 turn_usage 为准。
+  // 手动中断/失败不写 model_io，回复状态会永远停在 running；只有轮次表能修正。
+  let initialState = null;
+  if (turn?.completed_at) {
+    const completedAt = Number(turn.completed_at) || 0;
+    if (completedAt >= lastActivityAt) {
+      if (turn.status === 'cancelled') initialState = 'ended';
+      else if (turn.status === 'error') initialState = 'error';
+      else if (turn.status === 'completed') initialState = 'idle';
+    }
+  }
+
   return {
     provider: 'zcode',
     sessionId,
     cwd: session.directory || '',
-    title: session.title || '',
+    title: session.title || lastUserText || '', // 无官方标题时用最近一条用户输入兜底
     mode: parseZCodePermission(session.permission),
     model: modelId || '',
     usage: usageRaw,
@@ -223,6 +234,7 @@ export function readZcodeNativeFromDb(database, sessionId) {
     activity,
     replyState,
     replyStateAt,
+    initialState,
     lastActivityAt,
     // 会话被打开/写入都会刷新 time_updated；作为廉价的变化信号
     signature: String(session.time_updated || ''),
@@ -268,6 +280,7 @@ export function listZcodeNative({ since = 0, limit = 50 } = {}) {
                 WHERE time_updated >= ?
                   AND id NOT LIKE 'sess_subagent_%'
                   AND COALESCE(time_archived, 0) = 0
+                  AND EXISTS (SELECT 1 FROM message m WHERE m.session_id = session.id)
                 ORDER BY time_updated DESC LIMIT ?`)
       .all(since, limit);
     return rows.map((r) => ({
