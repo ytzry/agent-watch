@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './src/config.js';
+import { requireHookToken } from './src/auth.js';
 import { hub } from './src/hub.js';
 import { setupWs } from './src/ws.js';
 import ingestRouter, { applyEvent, projectFromCwd } from './src/hooks/ingest.js';
@@ -18,12 +19,19 @@ const server = http.createServer(app);
 
 app.use(express.json({ limit: '2mb' }));
 
+// 只保护写入入口 /api/hooks/*：静态页 / /api/state / WS 不带 token，手机看板照常打开。
+// 未配置 AW_AUTH_TOKEN 时中间件直接放行，行为与之前完全一致。
+app.use('/api/hooks', requireHookToken);
+
 // hook 接收入口
 app.use('/api', ingestRouter);
 
 // 简单 REST（前端快照 / 状态）
 app.get('/api/state', (_req, res) => res.json(hub.snapshot()));
 app.get('/api/health', (_req, res) => res.json({ ok: true, uptime: process.uptime() }));
+// doctor 用来区分「服务没起」与「token 不匹配」；未配置 token 时同样放行
+app.get('/api/auth/check', requireHookToken, (_req, res) =>
+  res.json({ ok: true, protected: Boolean(config.authToken) }));
 
 // ── 语音播报合成：edge-tts（微软免费神经语音）。
 // 失败/无网络 → 503 + fallback 标记，前端自动降级到浏览器 speechSynthesis。

@@ -25,6 +25,8 @@ export function loadConfig() {
     nativeIdlePollMs: Math.max(nativeIdlePollMs, nativePollMs),
     // fs.watch 事件提示；AW_NATIVE_WATCH=0 关闭，此时回退固定 nativePollMs 轮询
     nativeWatch: process.env.AW_NATIVE_WATCH !== '0',
+    // 局域网写入保护：为空表示不鉴权（向后兼容）；非空时只保护 /api/hooks/*
+    authToken: (process.env.AW_AUTH_TOKEN || '').trim(),
   };
 }
 
