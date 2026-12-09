@@ -6,6 +6,7 @@
  */
 import { readdirSync, readFileSync, statSync, openSync, readSync, closeSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { zcodeV2ConfigPath, zcodeModelProvidersDir } from './paths.js';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
@@ -71,7 +72,7 @@ export function zcodeCatalogCandidateDirs() {
   for (const prefix of ['/opt/ZCode', '/opt/zcode', '/usr/lib/ZCode', '/usr/lib/zcode', '/usr/share/zcode']) {
     dirs.push(`${prefix}/resources/model-providers`);
   }
-  dirs.push(path.join(home, '.zcode', 'cli', 'model-providers'));
+  dirs.push(zcodeModelProvidersDir());
   return dirs;
 }
 
@@ -206,7 +207,7 @@ let zcodeConfigContextCache = null; // { mtimeMs, map }
 
 /** 加载用户 v2 config 的上下文窗口映射（按 mtime 失效缓存——用户在 ZCode 里改模型配置要能刷进来） */
 function loadZcodeConfigContexts() {
-  const cfgPath = path.join(homedir(), '.zcode', 'v2', 'config.json');
+  const cfgPath = zcodeV2ConfigPath();
   try {
     const mtimeMs = statSync(cfgPath).mtimeMs;
     if (zcodeConfigContextCache && zcodeConfigContextCache.mtimeMs === mtimeMs) {

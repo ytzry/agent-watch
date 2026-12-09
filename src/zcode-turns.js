@@ -24,11 +24,10 @@
  */
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
-import { homedir } from 'node:os';
+import { zcodeDbPath } from './paths.js';
 import { hub, STATES } from './hub.js';
 
-const ZCODE_DB = path.join(homedir(), '.zcode/cli/db/db.sqlite');
+const ZCODE_DB = zcodeDbPath();
 // 轮询间隔：中断/完成的判定延迟上限。db 是本地 sqlite 只读查询，3s 无压力
 const POLL_INTERVAL_MS = 3000;
 // 新鲜度守卫：轮次结束时间早于会话最近活动太多次 → 说明该轮之后已有新对话
@@ -81,7 +80,7 @@ export function pollZcodeTurnsOnce(fromRowid) {
     let cursor = fromRowid;
     if (cursor === undefined) {
       if (!cursorReady) {
-        // 首次只建立游标，不回放历史（历史归 scanner 回显管）。
+        // 首次只建立游标，不回放历史（历史归 native-engine 启动回显管）。
         // 游标未建立前（如启动时 db 还没生成）绝不增量读——否则会从 0 回放全量历史
         const r = db.prepare('SELECT COALESCE(MAX(rowid), 0) AS m FROM turn_usage').get();
         lastRowid = cursor = r?.m ?? 0;

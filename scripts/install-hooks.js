@@ -18,15 +18,10 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { config } from '../src/config.js';
+import { claudeSettingsPath, codexConfigPath, zcodeCliConfigPath } from '../src/paths.js';
 
 const BASE = config.hookBaseUrl;
 const BACKUP_DIR = path.join(homedir(), '.agent-watch-backups');
-
-function expandHome(p) {
-  if (p === '~') return homedir();
-  if (p.startsWith('~/')) return path.join(homedir(), p.slice(2));
-  return p;
-}
 
 function backup(filePath) {
   if (!existsSync(filePath)) return;
@@ -72,7 +67,7 @@ function curlCommand(url) {
 
 /* ---------- Claude Code ---------- */
 function installClaude() {
-  const file = expandHome('~/.claude/settings.json');
+  const file = claudeSettingsPath();
   console.log(`\n[Claude Code] ${file}`);
   backup(file);
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -95,7 +90,7 @@ function installClaude() {
 
 /* ---------- Codex ---------- */
 function installCodex() {
-  const file = expandHome('~/.codex/config.toml');
+  const file = codexConfigPath();
   console.log(`\n[Codex] ${file}`);
   backup(file);
   const url = '/api/hooks/codex';
@@ -124,7 +119,7 @@ function installCodex() {
 
 /* ---------- ZCode ---------- */
 function installZCode() {
-  const file = expandHome('~/.zcode/cli/config.json');
+  const file = zcodeCliConfigPath();
   console.log(`\n[ZCode] ${file}`);
   backup(file);
   const cfg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};

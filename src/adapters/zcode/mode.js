@@ -2,8 +2,8 @@
  * ZCode 权限模式归一化（纯函数，无依赖）
  *
  * 单独成文件是为了避免循环依赖：
- *   adapters/zcode/native.js ←→ scanner.js 都需要它，
- *   而 scanner.js 会间接导入 adapters/index.js。
+ *   adapters/zcode/native.js 与 hooks/ingest.js 都需要它，
+ *   而 ingest 会间接导入 adapters/index.js。
  */
 
 /** ZCode 权限模式字符串 → 归一化 mode（plan / auto / acceptEdits / bypass / ask，未知保留原值） */

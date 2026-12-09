@@ -1,5 +1,5 @@
 /**
- * 会话本地文件统一访问层（tailer 轮询 / hook 即时同步 / 启动扫描共用）
+ * 会话本地文件统一访问层（tailer 轮询 / hook 即时同步共用）
  *
  * 每家 agent 的会话状态都落盘在本地文件（rollout/transcript/jsonl），
  * 这里统一负责：
@@ -7,7 +7,7 @@
  *  - 委托给各 adapter 的 parseSessionFile 解析（统一中间格式 SessionFileInfo）
  *
  * 归一化原则：**各家文件格式的差异收敛在 adapter 内**，
- * 下游（tailer / ingest / scanner）只消费统一格式：
+ * 下游（tailer / ingest / native-engine）只消费统一格式：
  *   SessionFileInfo = {
  *     usage: { inputTokens, outputTokens, totalTokens, contextTokens, cacheReadTokens,
  *              maxTokens, sessionTotalTokens?, cacheHitRate, reasoningTokens? },
@@ -24,17 +24,10 @@
  *    at 供 hub.applyReplyState 做陈旧守卫（早于最近对话活动的结论描述的是上一轮，不采纳）
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import path from 'node:path';
+import { claudeProjectsDir, codexSessionsDir, zcodeRolloutDir } from './paths.js';
 import { getAdapter, getToolName, getToolInput } from './adapters/index.js';
 import { readFileTail } from './session-utils.js';
-
-function expandHome(p) {
-  if (!p) return null;
-  if (p === '~') return homedir();
-  if (p.startsWith('~/')) return path.join(homedir(), p.slice(2));
-  return p;
-}
 
 /* ---------- 文件路径定位（带缓存） ---------- */
 
@@ -51,7 +44,7 @@ function cachePath(sessionId, p) {
 
 /** 找 ZCode rollout 文件（子代理为 model-io-sess_subagent_*） */
 function findZCodeRollout(sessionId) {
-  const dir = expandHome('~/.zcode/cli/rollout');
+  const dir = zcodeRolloutDir();
   // 文件名是 model-io-sess_<uuid>.jsonl，sessionId 带 sess_ 前缀 → 先试精确、再试去前缀
   const main = path.join(dir, `model-io-sess_${sessionId}.jsonl`);
   if (existsSync(main)) return main;
@@ -72,7 +65,7 @@ function findZCodeRollout(sessionId) {
 /** 找 Claude transcript 文件：扫 ~/.claude/projects 按 sessionId 匹配（cwd 编码有歧义，不用） */
 function findClaudeTranscript(sessionId) {
   try {
-    const root = expandHome('~/.claude/projects');
+    const root = claudeProjectsDir();
     if (!existsSync(root)) return null;
     const dirs = readdirSync(root);
     for (const dir of dirs) {
@@ -86,7 +79,7 @@ function findClaudeTranscript(sessionId) {
 /** 找 Codex rollout 文件：先试顶层 <sessionId>.jsonl，再递归子目录找 rollout-<ts>-<sessionId>.jsonl
  *  （实测 Codex 按日期分目录：~/.codex/sessions/2026/03/21/rollout-...-<sessionId>.jsonl） */
 function findCodexRollout(sessionId) {
-  const dir = expandHome('~/.codex/sessions');
+  const dir = codexSessionsDir();
   if (!existsSync(dir)) return null;
   const direct = path.join(dir, `${sessionId}.jsonl`);
   if (existsSync(direct)) return direct;

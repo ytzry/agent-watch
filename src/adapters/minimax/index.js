@@ -11,7 +11,7 @@
  */
 import { existsSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { homedir } from 'node:os';
+import { minimaxHome } from '../../paths.js';
 import path from 'node:path';
 import { summarizeToolValue } from '../tool.js';
 import { parseJsonl, textOf, parseTime, baseSessionId } from '../native-utils.js';
@@ -19,7 +19,7 @@ import { parseJsonl, textOf, parseTime, baseSessionId } from '../native-utils.js
 const RUNNING_WINDOW_MS = 30 * 1000;
 
 export function miniMaxDataDir() {
-  return process.env.MINIMAX_DATA_DIR?.trim() || process.env.MAVIS_DATA_DIR?.trim() || path.join(homedir(), '.minimax');
+  return minimaxHome();
 }
 
 function dbPathOf(dataDir = miniMaxDataDir()) {

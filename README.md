@@ -79,6 +79,29 @@ npm run hooks:uninstall
 > 原生源默认只回补启动前 5 分钟内有活动的会话；想看到最近 2 小时跑过的任务：
 > `AW_NATIVE_WINDOW_MS=7200000 npm start`。
 
+### 自定义数据目录（多账号 / 非默认安装）
+
+8 家 adapter 与 hook 安装脚本优先读上游官方环境变量，未设置时回退默认 `~/` 路径：
+
+| Agent | 环境变量 | 默认目录 |
+| --- | --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` | `~/.claude` |
+| Codex | `CODEX_HOME` | `~/.codex` |
+| ZCode | `ZCODE_DATA_BASE_DIR` | `~/.zcode`（变量是 HOME 语义，实际取 `<base>/.zcode`） |
+| Qwen Code | `QWEN_HOME` | `~/.qwen` |
+| Gemini CLI | `GEMINI_HOME` / `GEMINI_DIR`（自定义兜底） | `~/.gemini` |
+| Kimi Code | `KIMI_CODE_HOME` | `~/.kimi-code` |
+| MiniMax Code | `MINIMAX_DATA_DIR` / `MAVIS_DATA_DIR` | `~/.minimax` |
+| Antigravity | – | `~/.gemini/antigravity` |
+
+示例（ZCode 数据在移动硬盘、Claude 用独立账号）：
+
+```bash
+ZCODE_DATA_BASE_DIR=/Volumes/data CLAUDE_CONFIG_DIR=~/.claude-work npm start
+```
+
+hook 安装脚本使用同一套变量，因此 hook 与原生源始终指向同一份数据。
+
 ## 支持的 Agent
 
 | Agent | 观察方式 | 状态 | 思考 / 工具 | todo | 用量 | 备注 |
@@ -100,8 +123,8 @@ npm run hooks:uninstall
 两条数据通道，汇入同一个状态中枢：
 
 ```
-① hook（状态权威）                       ② 原生源（内容权威）
-agent hook (HTTP POST / stdin curl)      Claude transcript / Codex rollout / ZCode db
+① hook（状态权威）                       ② 原生源（内容权威，8 家）
+agent hook (HTTP POST / stdin curl)      transcript / rollout / SQLite（见支持矩阵）
         │                                        │
         ▼                                        ▼
 POST /api/hooks/:provider               src/native-engine.js（1.5s 变化检测 + 字段 diff）
@@ -126,9 +149,9 @@ agent-watch/
 │   ├── config.js              # 端口 / host / hook 转发地址
 │   ├── hub.js                 # 会话状态中枢 + 状态机
 │   ├── ws.js                  # WebSocket 广播
-│   ├── native-engine.js       # 原生源引擎：发现 + 读取 + 字段 diff + 状态收敛
+│   ├── native-engine.js       # 原生源引擎：发现 + 读取 + 字段 diff + 状态收敛 + 启动回显
 │   ├── tailer.js              # 无 native 的 provider 才用的文件 tail 兜底
-│   ├── scanner.js             # 启动扫描：恢复历史活跃会话（回显正在跑的任务）
+│   ├── paths.js               # 各家数据根目录（上游环境变量优先）
 │   ├── zcode-turns.js         # ZCode 轮次轮询：官方 db turn_usage 识别手动中断 + 子代理计数
 │   ├── session-files.js       # 会话本地文件统一访问层（tailer/hook/扫描共用）
 │   ├── session-utils.js       # 尾部读取 / 上下文窗口推断 / 文本抽取（无 provider 依赖）
@@ -247,11 +270,11 @@ created → running → awaiting_approval → running
 - **todo 列表**：ZCode 读官方 `todo` 表（权威）；Claude 捕获 `TodoWrite` 工具调用；Codex 捕获 `update_plan` 的 plan
 - **扩展 agent 的覆盖深度**：Qwen Code / Gemini CLI / Kimi Code / MiniMax Code / Antigravity 没有 hook，状态靠官方存储推断；Antigravity 目前只做元数据级（标题/状态/工作区/最近消息），单会话 `conversations/<id>.db` 是 protobuf，暂不解析 thinking/工具/todo/用量
 - **格式稳定性**：扩展 agent 的解析按官方 / Mira 已验证结构实现；本机未安装的（Qwen/Gemini/Kimi/MiniMax）用合成 fixture 覆盖，官方改格式时需要更新对应 adapter
-- **启动扫描回显**：服务启动时自动恢复活跃会话，无需额外存储——Claude/Codex/ZCode 由 scanner 读官方索引，其余由 native-engine 在 `AW_NATIVE_WINDOW_MS`（默认 5 分钟）窗口内回补：
-  - **Claude Code**：`~/.claude/projects` 下最近写入的 transcript（文件 mtime = 真实对话活动；打开了但没对话的进程没有 jsonl，不会误报成任务；最后一条消息是 user → running，否则 waiting_input）
-  - **Codex**：`~/.codex/state_5.sqlite` 的 `threads` 表（官方会话索引：title/cwd/tokens_used/recency_at_ms/archived）
-  - **ZCode**：`~/.zcode/cli/db/db.sqlite` 的 `session` 表（title/directory/time_updated/time_archived）
-- **正在跑的会话也能看到**：服务启动前就在进行的任务，启动后被扫描回显（状态与官方一致），后续 hook 事件实时更新
+- **启动回显**：服务启动后 native-engine 第一次 tick 自动恢复最近 `AW_NATIVE_WINDOW_MS`（默认 5 分钟）内有活动的会话，无需额外存储；8 家 agent 走同一套 `native.list/read`，不再维护启动扫描专用解析：
+  - **Claude Code**：`~/.claude/projects` 下最近写入的 transcript（内容里最后一条 user/assistant 时间戳才是真实对话活动；打开了但没对话的进程没有 jsonl，不会误报成任务）
+  - **Codex**：rollout 文件 + `~/.codex/state_5.sqlite` 的 `threads` 表（title/cwd/approval_mode）
+  - **ZCode**：`~/.zcode/cli/db/db.sqlite` 的 `session` 表 + `message` 存在（只回显真正产生过对话的会话；`turn_usage` 终态修正手动中断/失败）
+- **正在跑的会话也能看到**：服务启动前就在进行的任务，启动后由 native-engine 回显（状态与官方一致），后续 hook 事件实时更新
 - **会话状态机**（参照 Claude-Code-Agent-Monitor 开源方案）：SessionStart → waiting（等输入）、Prompt/工具 → running、Stop → idle（等下一轮）、PermissionRequest → 等待审批；结束状态完全由 hook 事件（Stop / SessionEnd / StopFailure）与 ZCode 轮次轮询驱动，**不做基于时间的清扫**（Stop 无后台任务时直接置 ended，防幽灵会话）
 - **上下文用量**（参照 ccusage 开源方案）：Claude 按 `input + output + cache_creation + cache_read` 累计，进度条显示**当前上下文**（最近一次请求 input）；ZCode rollout 的 usage
 - **会话标题**（参照开源优先级）：`/rename`/ai-title > 首条 user prompt > 项目名 > 短 ID

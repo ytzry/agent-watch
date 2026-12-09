@@ -1,8 +1,7 @@
 import { Router } from 'express';
 import { existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import path from 'node:path';
-import { homedir } from 'node:os';
+import { zcodeDbPath } from '../paths.js';
 import { hub, STATES } from '../hub.js';
 import { EVENTS, getAdapter, listAdapters, getEventName } from '../adapters/index.js';
 import { findSessionFile, parseSessionFile, computeUsage, parseTodoTail } from '../session-files.js';
@@ -29,7 +28,7 @@ const router = Router();
 // hook payload 缺失 cwd/title/mode/model 时兜底用；查不到返回 null（不阻塞事件）。
 // 只缓存连接与预编译语句，**不缓存查询结果**——标题是 ZCode 异步生成的
 // （会话首个事件时 db 里往往还是空，几秒后才写入），缓存结果会让空/旧标题永远刷不过来。
-const ZCODE_DB = path.join(homedir(), '.zcode/cli/db/db.sqlite');
+const ZCODE_DB = zcodeDbPath();
 let zcodeDb = null;
 let zcodeStmt = null;
 let zcodeModelStmt = null;

@@ -9,13 +9,13 @@
  * 无 hook，纯观察；有工具/token 事件时一并解析。
  */
 import { existsSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { geminiHome } from '../../paths.js';
 import path from 'node:path';
 import { contextWindowFor } from '../../session-utils.js';
 import { summarizeToolValue } from '../tool.js';
 import { makeFileLister, parseJsonl, parseJsonFile, textOf, parseTime, signatureOf, baseSessionId } from '../native-utils.js';
 
-const GEMINI_HOME = path.join(homedir(), '.gemini');
+const GEMINI_HOME = geminiHome();
 const TMP = path.join(GEMINI_HOME, 'tmp');
 const listFiles = makeFileLister(TMP, {
   recursive: true,

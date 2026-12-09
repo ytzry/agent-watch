@@ -17,7 +17,7 @@ import { computeUsage } from './session-files.js';
 import { projectFromCwd } from './hooks/ingest.js';
 
 const POLL_MS = 1500;
-const RESTORE_WINDOW_MS = 5 * 60 * 1000; // 启动时回补的活跃窗口（与 scanner 一致）
+const RESTORE_WINDOW_MS = 5 * 60 * 1000; // 启动时回补的活跃窗口
 const MAX_WINDOW_MS = 10 * 60 * 1000; // 单次 tick 最多回看多久，防长任务漏窗口
 const OVERLAP_MS = 2000; // 相邻 tick 重叠，覆盖 tick 执行期间的新写入
 const MAX_SIGNATURES = 2000;
@@ -51,8 +51,11 @@ function sameTodo(a, b) {
   return a.length === b.length && a.every((t, i) => todoKey(t) === todoKey(b[i]));
 }
 
-/** 会话首次出现时的状态（与 scanner 的口径一致） */
+/** 会话首次出现时的状态。
+ * adapter 可用 initialState 覆盖（例如 ZCode 的 turn_usage 终态：手动中断 → ended），
+ * 其余按最后一条回复的状态推断。 */
 function initialStateOf(snap) {
+  if (snap.initialState && Object.values(STATES).includes(snap.initialState)) return snap.initialState;
   if (snap.replyState === 'done') return STATES.IDLE;
   if (snap.replyState === 'running') return STATES.RUNNING;
   return STATES.WAITING_INPUT;
@@ -167,7 +170,7 @@ function rememberSignature(key, sig) {
 
 /**
  * 启动原生会话引擎：每 1.5s 发现一次最近有写入的会话，内容有变化才读取并推送。
- * 服务启动时回补最近 5 分钟的活跃会话（与 scanner 重叠也无妨，字段级 diff 不会重复广播）。
+ * 服务启动时回补最近 5 分钟的活跃会话（启动回显也走这一条通道）。
  */
 export function startNativeEngine({ pollMs = POLL_MS, windowMs = RESTORE_WINDOW_MS } = {}) {
   if (timer) return;
