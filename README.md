@@ -78,6 +78,10 @@ npm run hooks:uninstall
 >
 > 原生源默认只回补启动前 5 分钟内有活动的会话；想看到最近 2 小时跑过的任务：
 > `AW_NATIVE_WINDOW_MS=7200000 npm start`。
+>
+> 原生源轮询可调：活跃会话 `AW_NATIVE_POLL_MS`（默认 1500ms）、全部空闲
+> `AW_NATIVE_IDLE_POLL_MS`（默认 10000ms）；`AW_NATIVE_WATCH=0` 关闭 fs.watch
+> 事件提示，回退固定 `AW_NATIVE_POLL_MS` 轮询。
 
 ## 支持的 Agent
 
@@ -104,7 +108,7 @@ npm run hooks:uninstall
 agent hook (HTTP POST / stdin curl)      Claude transcript / Codex rollout / ZCode db
         │                                        │
         ▼                                        ▼
-POST /api/hooks/:provider               src/native-engine.js（1.5s 变化检测 + 字段 diff）
+POST /api/hooks/:provider               src/native-engine.js（fs.watch 事件 + 自适应轮询 + 字段 diff）
         │                                        │
         └──────────────┬─────────────────────────┘
                        ▼
@@ -123,10 +127,11 @@ POST /api/hooks/:provider               src/native-engine.js（1.5s 变化检测
 agent-watch/
 ├── server.js                  # 入口（Express + WS + 静态 + /api/tts 语音合成）
 ├── src/
-│   ├── config.js              # 端口 / host / hook 转发地址
+│   ├── config.js              # 端口 / host / hook 转发地址 / 原生源轮询参数
 │   ├── hub.js                 # 会话状态中枢 + 状态机
 │   ├── ws.js                  # WebSocket 广播
 │   ├── native-engine.js       # 原生源引擎：发现 + 读取 + 字段 diff + 状态收敛
+│   ├── watch-hints.js         # fs.watch 事件提示（debounce / 幂等 sync / 泄漏清理）
 │   ├── tailer.js              # 无 native 的 provider 才用的文件 tail 兜底
 │   ├── scanner.js             # 启动扫描：恢复历史活跃会话（回显正在跑的任务）
 │   ├── zcode-turns.js         # ZCode 轮次轮询：官方 db turn_usage 识别手动中断 + 子代理计数
@@ -210,6 +215,8 @@ export default {
   native: {
     list({ since, limit }) { /* 返回 [{ sessionId, provider, signature, filePath? }] */ },
     read(sessionId, row) { /* 返回 NativeSession：usage/lastMessage/thought/tool/todo/activity/replyState */ },
+    // 可选：需要 fs.watch 提示的绝对路径（目录可 recursive）；未实现则纯轮询
+    watchPaths() { return [{ path: '/abs/path', recursive: true }]; },
   },
 };
 ```
@@ -242,7 +249,7 @@ created → running → awaiting_approval → running
 - **模型名**：各家来源不同（ZCode 官方 db `message.modelId` / Claude transcript message.model / Codex turn_context），格式与字段可能随版本变更，解析容错，取不到则不显示
 - **子代理计数**：ZCode 靠轮询官方 db（子代理会话 `sess_subagent_*` 的 parent_id + turn_usage running）；Claude/Codex 走 `SubagentStart/SubagentStop` hook
 - **语音播报**依赖微软 Edge 免费 TTS 接口（`speech.platform.bing.com`，边缘接口不保证长期稳定），失败 / 无网络时前端自动降级到浏览器 `speechSynthesis` 系统语音
-- **原生源延迟**：引擎每 1.5s 轮询一次（文件看 mtime:size，ZCode 看 `session.time_updated`），内容变化后有最多约 1.5s 延迟；hook 事件仍是即时状态信号
+- **原生源延迟与空闲开销**：引擎优先用 `fs.watch` 监听各家官方存储（transcript 目录递归、SQLite 主库及 `-wal`），文件变化经 120ms debounce 触发一次增量 tick，内容变化通常百毫秒级可见；同时保留自适应轮询兜底——存在活跃会话（created/running/等待审批/等待输入/后台任务/压缩中）时 `AW_NATIVE_POLL_MS`（默认 1500ms），全部 idle/ended/error 时 `AW_NATIVE_IDLE_POLL_MS`（默认 10000ms），降低空闲 CPU。`AW_NATIVE_WATCH=0` 关闭事件监听并回退固定 `AW_NATIVE_POLL_MS`。watch 只是提示，丢事件由轮询兜底；hook 事件仍是即时状态信号
 - **上下文用量**依赖官方存储（ZCode `message.tokens` / Claude transcript usage / Codex rollout token_count），官方格式变更时解析容错、降级为不显示
 - **todo 列表**：ZCode 读官方 `todo` 表（权威）；Claude 捕获 `TodoWrite` 工具调用；Codex 捕获 `update_plan` 的 plan
 - **扩展 agent 的覆盖深度**：Qwen Code / Gemini CLI / Kimi Code / MiniMax Code / Antigravity 没有 hook，状态靠官方存储推断；Antigravity 目前只做元数据级（标题/状态/工作区/最近消息），单会话 `conversations/<id>.db` 是 protobuf，暂不解析 thinking/工具/todo/用量

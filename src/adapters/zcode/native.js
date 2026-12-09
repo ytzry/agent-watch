@@ -16,7 +16,7 @@ import { contextWindowFor } from '../../session-utils.js';
 import { summarizeToolValue, normalizeToolStatus } from '../tool.js';
 import { parseZCodePermission } from './mode.js';
 
-const DB_PATH = path.join(homedir(), '.zcode/cli/db/db.sqlite');
+export const ZCODE_DB_PATH = path.join(homedir(), '.zcode/cli/db/db.sqlite');
 
 let db = null;
 
@@ -24,8 +24,8 @@ let db = null;
 function openDb() {
   if (db) return db;
   try {
-    if (!existsSync(DB_PATH)) return null;
-    db = new DatabaseSync(DB_PATH, { readOnly: true });
+    if (!existsSync(ZCODE_DB_PATH)) return null;
+    db = new DatabaseSync(ZCODE_DB_PATH, { readOnly: true });
     return db;
   } catch {
     return null;

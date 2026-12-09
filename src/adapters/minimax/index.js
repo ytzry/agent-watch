@@ -224,5 +224,14 @@ export default {
   native: {
     list: listMiniMaxNative,
     read: (sessionId, row) => readMiniMaxNative(sessionId, row),
+    watchPaths() {
+      const dataDir = miniMaxDataDir();
+      const dbPath = dbPathOf(dataDir);
+      return [
+        { path: dbPath, recursive: false },
+        { path: `${dbPath}-wal`, recursive: false },
+        { path: path.join(dataDir, 'v2', 'sessions'), recursive: true },
+      ];
+    },
   },
 };

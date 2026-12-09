@@ -176,5 +176,14 @@ export default {
   native: {
     list: listAntigravityNative,
     read: (sessionId, row) => readAntigravityNative(sessionId, row),
+    watchPaths() {
+      // 两个候选目录都监听：不存在的由 watch-hints 跳过，下次 sync 再试
+      const out = [];
+      for (const dir of ['antigravity', 'antigravity-cli']) {
+        const dbPath = dbPathIn(path.join(homedir(), '.gemini', dir));
+        out.push({ path: dbPath, recursive: false }, { path: `${dbPath}-wal`, recursive: false });
+      }
+      return out;
+    },
   },
 };

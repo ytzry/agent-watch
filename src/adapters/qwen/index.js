@@ -162,5 +162,8 @@ export default {
   native: {
     list: listQwenNative,
     read: (_sessionId, row) => (row?.filePath ? readQwenNative(row.filePath, _sessionId) : null),
+    watchPaths() {
+      return [{ path: ROOT, recursive: true }];
+    },
   },
 };
