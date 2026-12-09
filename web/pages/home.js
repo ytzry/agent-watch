@@ -1,15 +1,28 @@
 import { html, useState, useEffect, useRef } from '../lib/preact-lib.js';
 import { Icon } from '../lib/icon.js';
 import { TaskCard } from '../components/task-card.js';
+import { SessionDetail } from '../components/session-detail.js';
 import { connect, getSnapshot, subscribe } from '../lib/ws-client.js';
 import { announceStateChange } from '../lib/sound.js';
 import { isSmallScreen, applyRotate, resetRotate, syncLandscapeState } from '../lib/landscape.js';
+
+/** 从快照分组里按 id 查会话（始终取最新对象，保证 WS 更新时抽屉内容跟随） */
+function findSessionById(groups, id) {
+  if (!id) return null;
+  for (const g of groups || []) {
+    for (const s of g.sessions || []) {
+      if (s.id === id) return s;
+    }
+  }
+  return null;
+}
 
 /** 首页：按项目分组的任务卡片流 + 全屏横屏 + WS 状态 */
 export function Home() {
   const [snap, setSnap] = useState(getSnapshot());
   const [connected, setConnected] = useState(false);
   const [fsIcon, setFsIcon] = useState('maximize');
+  const [selectedId, setSelectedId] = useState(null);
   const hostRef = useRef(null);
   const wasConnected = useRef(false);
 
@@ -115,6 +128,12 @@ export function Home() {
     };
   }, []);
 
+  // 抽屉选中项：只存 id；会话从快照消失时自动关闭，避免指向不存在的对象
+  useEffect(() => {
+    if (!selectedId) return;
+    if (!findSessionById(snap.groups || [], selectedId)) setSelectedId(null);
+  }, [snap, selectedId]);
+
   const toggleLandscape = () => {
     const host = hostRef.current;
     if (!host) return;
@@ -178,6 +197,7 @@ export function Home() {
   };
 
   const groups = snap.groups || [];
+  const selectedSession = findSessionById(groups, selectedId);
   const c = snap.counts || {};
   const waitCount = (c.awaiting_approval || 0) + (c.waiting_input || 0);
   const runningCount = c.running || 0;
@@ -186,6 +206,7 @@ export function Home() {
   return html`
     <link rel="stylesheet" href="/pages/home.css" />
     <link rel="stylesheet" href="/components/task-card.css" />
+    <link rel="stylesheet" href="/components/session-detail.css" />
     <div class="aw-home" ref=${hostRef}>
       <div class="page">
         <div class="header">
@@ -222,13 +243,14 @@ export function Home() {
               </div>
               <div class="cards">
                 ${(g.sessions || []).map((s) => html`
-                  <${TaskCard} session=${s} key=${s.id} />
+                  <${TaskCard} session=${s} key=${s.id} onOpen=${() => setSelectedId(s.id)} />
                 `)}
               </div>
             </div>
           `)}
         </div>
       </div>
+      <${SessionDetail} session=${selectedSession} onClose=${() => setSelectedId(null)} />
     </div>
   `;
 }

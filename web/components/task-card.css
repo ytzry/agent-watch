@@ -1,5 +1,7 @@
 .aw-task-card {
       display: block;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
     }
     /* ===== 平台品牌色（卡片主色调） ===== */
     .aw-task-card[data-provider='claude-code'] {
@@ -59,6 +61,15 @@
     .card:hover {
       border-color: hsl(var(--brand) / 0.75);
       box-shadow: 0 0 0 1px hsl(var(--brand) / 0.2), 0 4px 16px rgb(0 0 0 / 0.15);
+    }
+    /* 键盘可访问：卡片是 role="button"，聚焦时给明确焦点环 */
+    .aw-task-card:focus { outline: none; }
+    .aw-task-card:focus-visible .card {
+      border-color: hsl(var(--brand) / 0.9);
+      box-shadow: 0 0 0 2px hsl(var(--background)), 0 0 0 4px hsl(var(--brand) / 0.45);
+    }
+    .aw-task-card:active .card {
+      box-shadow: 0 0 0 1px hsl(var(--brand) / 0.35);
     }
     /* ===== 半透明 logo 背景水印（右上角装饰，卡片高度动态也不受影响） ===== */
     .bg-logo {
