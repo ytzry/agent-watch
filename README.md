@@ -67,6 +67,30 @@ npm run hooks:install -- --provider=zcode   # 只装 ZCode
 npm run hooks:uninstall
 ```
 
+### 局域网写入保护（可选 token）
+
+`/api/hooks/*` 是 hook 的写入入口。默认不鉴权（单机使用无需配置）；设置 `AW_AUTH_TOKEN` 后，**启动服务与安装 hook 必须使用同一个 token**：
+
+```bash
+AW_AUTH_TOKEN=xxx npm start
+AW_AUTH_TOKEN=xxx npm run hooks:install
+```
+
+安装脚本会自动把 `?token=<encodeURIComponent(token)>` 追加到 Claude / Codex / ZCode 的 hook URL（不写 header，避免 Windows cmd 下的引号问题）。token 只保护 hook 写入入口：
+
+- 看板静态页、`/api/state`、`/api/tts`、WebSocket 都**不需要** token，手机 / 平板直接打开即可。
+- token 不一致时 hook 收到 401，状态不会更新；用 `npm run hooks:doctor` 可定位是「服务没起」还是「token 不匹配」。
+- 修改 token 后需要重新执行 `npm run hooks:install`（旧 URL 里的 token 已过期）。
+
+### hook 自检
+
+```bash
+npm run hooks:doctor                        # 检查服务 + 三家 hook + 数据源
+npm run hooks:doctor -- --provider=zcode    # 只检查某一家
+```
+
+检查内容：服务 `/api/health` 是否可达、token 是否与运行中的服务一致、Claude / Codex / ZCode 的 hook 是否安装且 URL 与当前 `AW_HOOK_URL` + `AW_AUTH_TOKEN` 完全一致，并列出 8 个 agent 原生数据源目录是否存在（仅提示）。已安装但不可达 / token 或 URL 不匹配时以 exit code 1 退出，未安装只显示 ⚠️。
+
 ### 手机 / 平板访问
 
 1. 确保手机与 Mac 在同一 Wi-Fi

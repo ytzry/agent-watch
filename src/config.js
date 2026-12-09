@@ -8,6 +8,8 @@ export function loadConfig() {
     hookBaseUrl: process.env.AW_HOOK_URL || `http://127.0.0.1:${port}`,
     // 原生源启动回补窗口：服务启动时把最近 N 分钟内有活动的会话重新显示出来
     nativeWindowMs: Number(process.env.AW_NATIVE_WINDOW_MS || 5 * 60 * 1000),
+    // 局域网写入保护：为空表示不鉴权（向后兼容）；非空时只保护 /api/hooks/*
+    authToken: (process.env.AW_AUTH_TOKEN || '').trim(),
   };
 }
 

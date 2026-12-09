@@ -18,9 +18,23 @@ import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { config } from '../src/config.js';
+import { appendToken } from '../src/auth.js';
 
-const BASE = config.hookBaseUrl;
+const BASE = String(config.hookBaseUrl || '').replace(/\/+$/, '');
 const BACKUP_DIR = path.join(homedir(), '.agent-watch-backups');
+
+// 配置了 AW_AUTH_TOKEN 时，所有 hook URL 自动追加 ?token=…。
+// 不在 header/TOML 命令行里放 token：Claude http hook 只有 URL 字段，
+// Codex/ZCode 的 curl 在 Windows cmd 下加引号 header 极易踩坑（见 curlCommand 注释）。
+function hookUrl(pathname) {
+  return appendToken(`${BASE}${pathname}`, config.authToken);
+}
+
+/** 终端展示时隐去 token，避免截图/日志泄露 */
+function displayUrl(url) {
+  if (!config.authToken) return url;
+  return url.replace(`token=${encodeURIComponent(config.authToken)}`, 'token=***');
+}
 
 function expandHome(p) {
   if (p === '~') return homedir();
@@ -62,12 +76,12 @@ function resolveCurl() {
   return 'curl';
 }
 
-function curlCommand(url) {
+function curlCommand(fullUrl) {
   // --json @-：curl ≥7.82，自动设 Content-Type: application/json 并 POST。
   // 不用 -H '...'：Windows 上 command hook 经 cmd.exe 执行，单引号按字面拆分、
   // 双引号也可能带引号原样传给 curl，导致非法 header（服务端 400），
   // 且 `application/json'` 会被当成额外 URL 触发 DNS 失败（curl exit 6 → hook 全挂）。
-  return `${resolveCurl()} -s --json @- ${BASE}${url}`;
+  return `${resolveCurl()} -s --json @- ${fullUrl}`;
 }
 
 /* ---------- Claude Code ---------- */
@@ -78,7 +92,7 @@ function installClaude() {
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   settings.hooks = settings.hooks || {};
   // type:"http" 需要**绝对 URL**（相对路径无法发起请求），与 Codex/ZCode 的 curl 前缀保持一致
-  const url = `${BASE}/api/hooks/claude-code`;
+  const url = hookUrl('/api/hooks/claude-code');
   const events = [
     'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
     'PostToolUseFailure', 'PermissionRequest', 'Notification', 'Stop',
@@ -90,7 +104,7 @@ function installClaude() {
     ];
   }
   writeFileSync(file, JSON.stringify(settings, null, 2) + '\n');
-  console.log(`  ✅ hooks 已写入（type:"http" 直连 ${url}）`);
+  console.log(`  ✅ hooks 已写入（type:"http" 直连 ${displayUrl(url)}）`);
 }
 
 /* ---------- Codex ---------- */
@@ -98,7 +112,7 @@ function installCodex() {
   const file = expandHome('~/.codex/config.toml');
   console.log(`\n[Codex] ${file}`);
   backup(file);
-  const url = '/api/hooks/codex';
+  const url = hookUrl('/api/hooks/codex');
   const events = [
     'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
     'PermissionRequest', 'PreCompact', 'PostCompact', 'Stop',
@@ -128,7 +142,7 @@ function installZCode() {
   console.log(`\n[ZCode] ${file}`);
   backup(file);
   const cfg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
-  const url = '/api/hooks/zcode';
+  const url = hookUrl('/api/hooks/zcode');
   const events = [
     'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
     'PostToolUseFailure', 'PermissionRequest', 'Stop',
@@ -156,6 +170,7 @@ const targets = argProvider ? [argProvider] : Object.keys(installers);
 
 console.log(`[agent-watch] 安装 hook 配置 → 目标: ${targets.join(', ')}`);
 console.log(`[agent-watch] 转发地址: ${BASE}`);
+console.log(`[agent-watch] 鉴权: ${config.authToken ? '已配置 AW_AUTH_TOKEN（hook URL 自动附带 ?token=…）' : '未配置（hook 写入入口开放）'}`);
 
 // 校验 hook 服务端口是否存活（node server.js 未启动时安装，hook 只会失败）
 import { connect as netConnect } from 'node:net';
