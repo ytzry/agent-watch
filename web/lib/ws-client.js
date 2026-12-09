@@ -93,6 +93,14 @@ export function connect() {
       const { session } = msg;
       updateSessionInSnapshot(session);
       notify({ type: 'state_change', session, from: msg.from });
+    } else if (msg.type === 'session_updates') {
+      // 批量帧：逐条应用，最后只 notify 一次，避免每 session 触发一次渲染
+      const sessions = Array.isArray(msg.sessions) ? msg.sessions : [];
+      if (sessions.length === 0) return;
+      for (const session of sessions) {
+        updateSessionInSnapshot(session, { notify: false });
+      }
+      notify({ type: 'updated', snapshot });
     } else if (msg.type === 'session_update') {
       updateSessionInSnapshot(msg.session);
       notify({ type: 'session_update', session: msg.session });
@@ -216,7 +224,7 @@ function activityTime(s) {
   return s.lastActivityAt || s.updatedAt || 0;
 }
 
-function updateSessionInSnapshot(session) {
+function updateSessionInSnapshot(session, { notify: shouldNotify = true } = {}) {
   // 找到所在组并替换；找不到则创建
   // 注意：必须返回新数组引用，触发前端响应式更新
   const groups = (snapshot.groups || []).map((g) => ({
@@ -257,7 +265,7 @@ function updateSessionInSnapshot(session) {
   }
   snapshot = { ...snapshot, groups: sortGroups(groups), counts: recount(groups) };
   // 触发局部刷新（页面直接读 snapshot，这里不强制重渲染，由页面 subscribe 处理）
-  notify({ type: 'updated', snapshot });
+  if (shouldNotify) notify({ type: 'updated', snapshot });
 }
 
 export function getSnapshot() {
