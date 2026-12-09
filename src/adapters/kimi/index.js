@@ -218,5 +218,8 @@ export default {
   native: {
     list: listKimiNative,
     read: (_sessionId, row) => (row?.filePath ? readKimiNative(row.filePath, _sessionId) : null),
+    watchPaths() {
+      return [{ path: ROOT, recursive: true }];
+    },
   },
 };

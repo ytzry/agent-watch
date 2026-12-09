@@ -228,12 +228,14 @@ export function parseTranscript(filePath) {
 
 /* ---------- 原生会话源（transcript 实时内容） ---------- */
 
+const PROJECTS_DIR = claudeProjectsDir();
+
 let claudeFileCache = { at: 0, files: [] };
 
 /** 列出 ~/.claude/projects 下所有 transcript（5s 目录缓存；每次只 stat 文件） */
 function claudeTranscriptFiles() {
   if (Date.now() - claudeFileCache.at < 5000) return claudeFileCache.files;
-  const root = claudeProjectsDir();
+  const root = PROJECTS_DIR;
   const files = [];
   try {
     if (existsSync(root)) {
@@ -312,6 +314,10 @@ const adapter = {
   native: {
     list: listClaudeNative,
     read: (sessionId, row) => (row?.filePath ? readClaudeNative(row.filePath) : null),
+    /** transcript 按项目分子目录 → 递归监听整个 projects 根 */
+    watchPaths() {
+      return [{ path: PROJECTS_DIR, recursive: true }];
+    },
   },
 
   /** 统一文件解析：Claude transcript → SessionFileInfo */

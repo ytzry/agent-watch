@@ -17,6 +17,7 @@ import { makeFileLister, parseJsonl, parseJsonFile, textOf, parseTime, signature
 
 const GEMINI_HOME = geminiHome();
 const TMP = path.join(GEMINI_HOME, 'tmp');
+const PROJECTS_FILE = path.join(GEMINI_HOME, 'projects.json');
 const listFiles = makeFileLister(TMP, {
   recursive: true,
   match: (p, name) => p.includes('/chats/') && name.startsWith('session-') && (name.endsWith('.json') || name.endsWith('.jsonl')),
@@ -25,7 +26,7 @@ const listFiles = makeFileLister(TMP, {
 let projectsCache = { at: 0, map: {} };
 function geminiProjects() {
   if (Date.now() - projectsCache.at < 5000) return projectsCache.map;
-  const file = path.join(GEMINI_HOME, 'projects.json');
+  const file = PROJECTS_FILE;
   let map = {};
   try {
     if (existsSync(file)) {
@@ -239,5 +240,11 @@ export default {
   native: {
     list: listGeminiNative,
     read: (_sessionId, row) => (row?.filePath ? readGeminiNative(row.filePath, _sessionId) : null),
+    watchPaths() {
+      return [
+        { path: TMP, recursive: true }, // <hash>/chats/session-*
+        { path: PROJECTS_FILE, recursive: false }, // hash → 项目路径映射
+      ];
+    },
   },
 };

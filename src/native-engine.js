@@ -15,8 +15,11 @@ import { getAdapter, listAdapters } from './adapters/index.js';
 import { hub, STATES } from './hub.js';
 import { computeUsage } from './session-files.js';
 import { projectFromCwd } from './hooks/ingest.js';
+import { createWatchHints } from './watch-hints.js';
 
 const POLL_MS = 1500;
+const IDLE_POLL_MS = 10_000;
+const WATCH_DEBOUNCE_MS = 120;
 const RESTORE_WINDOW_MS = 5 * 60 * 1000; // 启动时回补的活跃窗口
 const MAX_WINDOW_MS = 10 * 60 * 1000; // 单次 tick 最多回看多久，防长任务漏窗口
 const OVERLAP_MS = 2000; // 相邻 tick 重叠，覆盖 tick 执行期间的新写入
@@ -151,8 +154,42 @@ export function applyNativeSnapshot(snap, { startedAt = 0, windowMs = restoreWin
   return false;
 }
 
+/** 活跃状态：存在任一即快速轮询；只有 idle / ended / error 时降频 */
+export const ACTIVE_STATES = new Set([
+  STATES.CREATED,
+  STATES.RUNNING,
+  STATES.AWAITING_APPROVAL,
+  STATES.WAITING_INPUT,
+  STATES.BACKGROUND_TASK,
+  STATES.COMPACTING,
+]);
+
+/**
+ * 根据当前会话状态算下一轮轮询延迟（纯函数，便于测试）。
+ * @param {Map<string, {state?: string}>|Iterable<{state?: string}>} sessions
+ * @param {{pollMs?: number, idlePollMs?: number}} [opts]
+ * @returns {number} 活跃 → pollMs；全部空闲 → idlePollMs（默认 max(10s, pollMs)）
+ */
+export function nextPollDelay(sessions, { pollMs = POLL_MS, idlePollMs } = {}) {
+  const fast = Number(pollMs) > 0 ? Number(pollMs) : POLL_MS;
+  const slowRaw = Number(idlePollMs);
+  const slow = Number.isFinite(slowRaw) && slowRaw > 0 ? Math.max(slowRaw, fast) : Math.max(IDLE_POLL_MS, fast);
+  let iterable = [];
+  if (sessions instanceof Map) iterable = sessions.values();
+  else if (Array.isArray(sessions) || (sessions && typeof sessions[Symbol.iterator] === 'function')) iterable = sessions;
+  else if (sessions && typeof sessions === 'object') iterable = Object.values(sessions);
+  for (const session of iterable) {
+    if (session && ACTIVE_STATES.has(session.state)) return fast;
+  }
+  return slow;
+}
+
 let timer = null;
 let running = false;
+let pending = false; // tick 运行期间收到 hint → 结束后立即补跑一次
+let stopped = true;
+let engineId = 0; // stop/start 代际，防止旧 tick 在重启后继续调度
+let watchHints = null;
 const lastSig = new Map();
 const lastErrAt = new Map();
 
@@ -169,18 +206,81 @@ function rememberSignature(key, sig) {
 }
 
 /**
- * 启动原生会话引擎：每 1.5s 发现一次最近有写入的会话，内容有变化才读取并推送。
+ * 启动原生会话引擎。
+ *
+ * 发现机制 = fs.watch 事件提示 + 自适应轮询兜底：
+ *   - 各 adapter 的 native.watchPaths() 提供官方存储路径，事件经 120ms debounce 触发 tick
+ *   - tick 运行期间到达的事件记为 pending，结束立即补跑一次（不并发）
+ *   - 有活跃会话按 pollMs（默认 1.5s）、全部空闲按 idlePollMs（默认 10s）递归 setTimeout
+ *   - watch=false（AW_NATIVE_WATCH=0）时没有事件提示，固定 pollMs 轮询
  * 服务启动时回补最近 5 分钟的活跃会话（启动回显也走这一条通道）。
  */
-export function startNativeEngine({ pollMs = POLL_MS, windowMs = RESTORE_WINDOW_MS } = {}) {
-  if (timer) return;
+export function startNativeEngine({
+  pollMs = POLL_MS,
+  idlePollMs,
+  windowMs = RESTORE_WINDOW_MS,
+  watch: watchEnabled = true,
+  watchDebounceMs = WATCH_DEBOUNCE_MS,
+} = {}) {
+  if (!stopped) return timer;
+  stopped = false;
+  const id = ++engineId;
   restoreWindowMs = Math.max(0, Number(windowMs) || RESTORE_WINDOW_MS);
+  const pollEvery = Number(pollMs) > 0 ? Number(pollMs) : POLL_MS;
+  const idleRaw = Number(idlePollMs);
+  // 降频不能比正常轮询还快；watch 关闭时由调用方回退固定 pollMs
+  const idleEvery = Number.isFinite(idleRaw) && idleRaw > 0 ? Math.max(idleRaw, pollEvery) : Math.max(IDLE_POLL_MS, pollEvery);
   const startedAt = Date.now();
   let since = startedAt - restoreWindowMs;
 
+  /** 收集各 adapter 的监听路径并幂等同步（路径可能后来才出现，每轮 tick 后都试一次） */
+  const syncWatchers = () => {
+    if (!watchHints || stopped || id !== engineId) return;
+    const paths = [];
+    for (const name of listAdapters()) {
+      const adapter = getAdapter(name);
+      if (!adapter?.native?.watchPaths) continue;
+      try {
+        const extra = adapter.native.watchPaths();
+        if (Array.isArray(extra)) paths.push(...extra);
+      } catch (err) {
+        logError(`${name}.watchPaths`, err);
+      }
+    }
+    watchHints.sync(paths);
+  };
+
+  function schedule(delay) {
+    if (stopped || id !== engineId) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      requestTick();
+    }, Math.max(0, Number(delay) || 0));
+    timer.unref?.();
+  }
+
+  function requestTick() {
+    if (stopped || id !== engineId) return;
+    if (running) {
+      pending = true; // 不并发，结束后补跑
+      return;
+    }
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    void tick();
+  }
+
   const tick = async () => {
-    if (running) return;
+    if (stopped || id !== engineId) return;
+    if (running) {
+      pending = true;
+      return;
+    }
     running = true;
+    pending = false;
     const tickStart = Date.now();
     // 回看窗口不能小于配置的启动回补窗口（否则 AW_NATIVE_WINDOW_MS=2h 会被 10min 上限吃掉）
     const maxLookback = Math.max(MAX_WINDOW_MS, restoreWindowMs);
@@ -210,22 +310,58 @@ export function startNativeEngine({ pollMs = POLL_MS, windowMs = RESTORE_WINDOW_
           }
         }
       }
+    } catch (err) {
+      logError('engine.tick', err);
     } finally {
-      since = tickStart - OVERLAP_MS;
-      running = false;
+      // 代际守卫：stop 后旧 tick 不得改共享状态（否则会和新引擎的 tick 抢 running 标记）
+      if (id === engineId) {
+        since = tickStart - OVERLAP_MS;
+        running = false;
+      }
+      if (stopped || id !== engineId) return;
+      // 新目录/新会话库可能在运行中才出现 → 每轮结束再幂等 sync 一次
+      try {
+        syncWatchers();
+      } catch (err) {
+        logError('engine.syncWatchers', err);
+      }
+      if (pending) {
+        pending = false;
+        tick().catch((err) => logError('engine.tick', err)); // 事件在 tick 期间到达：立即补跑一次（仍不并发）
+        return;
+      }
+      // 无 watch 时没有事件提示，固定 pollMs 兜底；有 watch 时按会话状态自适应降频
+      const delay = watchEnabled
+        ? nextPollDelay(hub.sessions, { pollMs: pollEvery, idlePollMs: idleEvery })
+        : pollEvery;
+      schedule(delay);
     }
   };
 
-  tick();
-  timer = setInterval(tick, pollMs);
-  timer.unref?.();
+  if (watchEnabled) {
+    watchHints = createWatchHints({
+      debounceMs: watchDebounceMs,
+      logger: console,
+      onHint: () => requestTick(),
+    });
+    syncWatchers();
+  }
+
+  tick().catch((err) => logError('engine.tick', err));
   return timer;
 }
 
 /** 停止引擎（测试/优雅退出用） */
 export function stopNativeEngine() {
-  if (timer) clearInterval(timer);
+  stopped = true;
+  engineId++;
+  if (timer) clearTimeout(timer);
   timer = null;
   running = false;
+  pending = false;
+  try {
+    watchHints?.close();
+  } catch {}
+  watchHints = null;
   lastSig.clear();
 }

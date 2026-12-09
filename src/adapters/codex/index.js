@@ -282,10 +282,13 @@ export function parseRollout(filePath) {
 
 let codexFileCache = { at: 0, files: [] };
 
+const SESSIONS_DIR = codexSessionsDir();
+const STATE_DB = codexStateDbPath();
+
 /** 列出 ~/.codex/sessions 下所有 rollout（5s 目录缓存；每次只 stat 文件） */
 function codexRolloutFiles() {
   if (Date.now() - codexFileCache.at < 5000) return codexFileCache.files;
-  const root = codexSessionsDir();
+  const root = SESSIONS_DIR;
   const files = [];
   const walk = (dir) => {
     try {
@@ -333,7 +336,7 @@ function codexThreadMeta(sessionId) {
   if (!sessionId) return null;
   try {
     if (!threadsDb) {
-      const dbPath = codexStateDbPath();
+      const dbPath = STATE_DB;
       if (!existsSync(dbPath)) return null;
       threadsDb = new DatabaseSync(dbPath, { readOnly: true });
     }
@@ -384,6 +387,12 @@ const adapter = {
   native: {
     list: listCodexNative,
     read: (sessionId, row) => (row?.filePath ? readCodexNative(row.filePath, sessionId) : null),
+    watchPaths() {
+      return [
+        { path: SESSIONS_DIR, recursive: true },
+        { path: STATE_DB, recursive: false },
+      ];
+    },
   },
 
   /** 统一文件解析：Codex rollout → SessionFileInfo */

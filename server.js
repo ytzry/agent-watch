@@ -84,7 +84,13 @@ server.listen(config.port, config.host, () => {
   // ZCode 轮次状态轮询：手动中断不发 hook，靠官方 db turn_usage 的 cancelled 行收敛状态
   startZcodeTurnPoller();
   // 原生会话引擎：读各家官方存储（Claude transcript / Codex rollout / ZCode db），
-  // 补 thinking / 当前工具 / 工具结果 / todo / 真实用量，并发现没有 hook 的活跃会话
-  startNativeEngine({ windowMs: config.nativeWindowMs });
+  // 补 thinking / 当前工具 / 工具结果 / todo / 真实用量，并发现没有 hook 的活跃会话。
+  // fs.watch 事件提示 + 自适应轮询兜底（活跃 1.5s / 空闲 10s，可配）
+  startNativeEngine({
+    windowMs: config.nativeWindowMs,
+    pollMs: config.nativePollMs,
+    idlePollMs: config.nativeIdlePollMs,
+    watch: config.nativeWatch,
+  });
   // 会话状态完全由 hook 事件驱动（Stop / SessionEnd / StopFailure），不做时间清扫
 });

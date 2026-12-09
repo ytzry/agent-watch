@@ -26,7 +26,7 @@ import {
 import { readFileTail, contextWindowFor } from '../../session-utils.js';
 import { statSync } from 'node:fs';
 import { normalizeZcodeMode } from './mode.js';
-import { listZcodeNative, readZcodeNative } from './native.js';
+import { listZcodeNative, readZcodeNative, ZCODE_DB_PATH } from './native.js';
 import { zcodeCliConfigPath, zcodeRolloutDir } from '../../paths.js';
 
 const ASK_TOOLS = new Set(['AskUserQuestion', 'ask_user', 'ask']);
@@ -220,6 +220,15 @@ const adapter = {
   native: {
     list: listZcodeNative,
     read: (sessionId) => readZcodeNative(sessionId),
+    watchPaths() {
+      return [
+        // 主库 + WAL：运行中 ZCode 的消息/part 先写 WAL，主库在 checkpoint 时才变
+        { path: ZCODE_DB_PATH, recursive: false },
+        { path: `${ZCODE_DB_PATH}-wal`, recursive: false },
+        // rollout 目录是平铺的 jsonl，不递归
+        { path: zcodeRolloutDir(), recursive: false },
+      ];
+    },
   },
 
   normalize(payload, rawEventName) {
